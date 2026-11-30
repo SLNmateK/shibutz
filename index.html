@@ -100,6 +100,10 @@ table.t{width:100%;border-collapse:collapse;font-size:14px} .t th,.t td{padding:
 @media (max-width:600px){ .emp-row{grid-template-columns:1fr auto auto auto auto} .emp-row .email{grid-column:1/-1;order:5} }
 .quota{background:var(--bg);border-radius:10px;padding:9px 11px;margin-bottom:6px;font-size:14px}
 .quota.over{background:var(--bad-soft);color:var(--bad)}
+.absbox{margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--cmd-soft);border:1px solid #e2d4ff}
+.daychip{width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:#fff;font-weight:700;cursor:pointer}
+.daychip.on{background:var(--cmd);border-color:var(--cmd);color:#fff}
+.daychip[disabled]{opacity:.5;cursor:default}
 .chk{display:inline-flex;align-items:center;gap:5px;font-size:13px;white-space:nowrap;cursor:pointer}
 </style>
 </head>
@@ -434,7 +438,22 @@ async function loadMyAvail(){
 }
 
 // ---------------- לוגיקת שיבוץ ----------------
+// חופש / היעדרות לשבוע — נשמר בטיוטת השבוע, המשבץ או המנהל מסמנים
+const DAY_SHORT = ['א׳','ב׳','ג׳','ד׳','ה׳','ו׳','ש׳'];
+const absenceOf = empId => S.draft?.absences?.[empId] || null;
+const isOff = (empId, sl) => !!absenceOf(empId)?.days?.includes(sl.day);   // לפי יום תחילת המשמרת
+function weekMax(empId){ const m = absenceOf(empId)?.maxShifts; return (m === 0 || m > 0) ? m : S.settings.maxShifts; }
+function absText(a){
+  if (!a) return '';
+  const parts = [];
+  if (a.days?.length === 7) parts.push('לא עובד השבוע');
+  else if (a.days?.length) parts.push('חופש: ' + [...a.days].sort().map(d => DAY_SHORT[d]).join(' '));
+  if (a.maxShifts === 0 || a.maxShifts > 0) parts.push(`עד ${a.maxShifts} משמרות`);
+  if (a.note) parts.push(a.note);
+  return parts.join(' · ');
+}
 function availOf(empId, sl){
+  if (isOff(empId, sl)) return 'off';
   const marks = S.availability[empId]?.marks || {};
   if (marks[sl.key]) return marks[sl.key];
   let res = '';
@@ -474,14 +493,19 @@ function computeIssues(slots, asg){
     const e = empById(id), name = e?.name || 'עובד שנמחק';
     const ivs = empIntervals(id, slots, asg);
     const cnt = ivs.filter(iv => iv.key).length;
-    if (cnt > st.maxShifts) warns.push(`${name}: ${cnt} משמרות (מעל המקסימום ${st.maxShifts})`);
+    const mx = weekMax(id);
+    if (cnt > mx) warns.push(`${name}: ${cnt} משמרות (מעל המקסימום ${mx}${absenceOf(id)?.maxShifts != null ? ' שנקבע לשבוע הזה' : ''})`);
     for (let i = 1; i < ivs.length; i++){
       const a = ivs[i-1], b = ivs[i];
       if (!a.key && !b.key) continue;
       const gap = b.s - a.e;
       if (gap < rest) warns.push(`${name}: ${gap < 0 ? 'חפיפה' : 'רק ' + fmtH(gap) + ' מנוחה'} בין ${a.label} לבין ${b.label}`);
     }
-    for (const sl of slots) if ((asg[sl.key] || []).includes(id) && availOf(id, sl) === 'no') warns.push(`${name} שובץ למשמרת ${slotShort(sl)} למרות שסימן "לא יכול"`);
+    for (const sl of slots) if ((asg[sl.key] || []).includes(id)){
+      const av = availOf(id, sl);
+      if (av === 'off') warns.push(`${name} שובץ למשמרת ${slotShort(sl)} למרות שהוא בחופש באותו יום`);
+      else if (av === 'no') warns.push(`${name} שובץ למשמרת ${slotShort(sl)} למרות שסימן "לא יכול"`);
+    }
     if (e && e.active === false) warns.push(`${name} מסומן כלא פעיל אבל משובץ`);
     if (!e) warns.push(`יש שיבוץ של עובד שנמחק`);
   }
@@ -496,7 +520,7 @@ function autoSchedule(full){
   const mine = id => slots.filter(sl => asg[sl.key].includes(id));
   const ivs = id => [...(S.prevShifts[id] || []), ...mine(id)];
   const hours = id => mine(id).reduce((h, sl) => h + sl.hours, 0);
-  const can = (e, sl) => !asg[sl.key].includes(e.id) && availOf(e.id, sl) !== 'no' && mine(e.id).length < maxS
+  const can = (e, sl) => !asg[sl.key].includes(e.id) && !['no','off'].includes(availOf(e.id, sl)) && mine(e.id).length < weekMax(e.id)
     && ivs(e.id).every(iv => sl.s >= iv.e + rest || sl.e + rest <= iv.s);
   const rnd = new Map(emps.map(e => [e.id, Math.random()]));
   const score = (e, sl) => hours(e.id) - (availOf(e.id, sl) === 'pref' ? 8 : 0) + rnd.get(e.id);
@@ -723,6 +747,7 @@ function adminScheduleView(){
     if (rv.status === 'pending') h += `<div class="card" style="border:2px solid var(--warn);background:var(--warn-soft)">
       <b>📋 ${esc(rv.submittedBy || 'המשבץ')} שלח את הסידור לאישור</b> <span class="small muted">${fmtDT(rv.submittedAt)}</span>
       ${rv.submitNote ? `<div class="small" style="margin-top:4px">💬 ${esc(rv.submitNote)}</div>` : ''}
+      ${(() => { const ab = Object.entries(S.draft.absences || {}).filter(([id]) => empById(id)); return ab.length ? `<div class="small" style="margin-top:6px"><b>🏖 חופשים והיעדרויות שסומנו:</b>${ab.map(([id, a]) => `<div>${esc(empById(id).name)}: ${esc(absText(a))}</div>`).join('')}</div>` : ''; })()}
       <div class="small muted" style="margin-top:4px">בדוק את הסידור למטה. אפשר לתקן בעצמך לפני האישור.</div>
       <div class="row" style="margin-top:10px"><button class="btn ok" data-act="publish">✓ אשר ופרסם</button><button class="btn danger" data-act="rejectReview">החזר למשבץ</button></div></div>`;
   } else {
@@ -746,7 +771,7 @@ function adminScheduleView(){
       <button class="btn sm" data-act="auto" data-full="1" ${dis}>⚡ שבץ מלא</button>
       <span class="spacer"></span><button class="btn sm danger" data-act="clear" ${dis}>נקה הכול</button>
     </div>
-    <div class="legend" style="margin-top:10px"><span>★ מעדיף</span><span>✗ לא יכול</span><span>⏱ מנוחה קצרה</span><span>⛔ חפיפה</span><span>⭐ מפקד</span><span>(מס׳) = משמרות השבוע</span></div>
+    <div class="legend" style="margin-top:10px"><span>★ מעדיף</span><span>✗ לא יכול</span><span>⏱ מנוחה קצרה</span><span>⛔ חפיפה</span><span>🏖 חופש</span><span>⭐ מפקד</span><span>(מס׳) = משמרות השבוע</span></div>
   </div>`;
   if (iss.errors.length || iss.warns.length){
     h += `<div class="card issues"><h2>בדיקות (${iss.errors.length + iss.warns.length})</h2>
@@ -767,7 +792,9 @@ function slotEdit(sl, slots, asg, locked=false){
   const cls = n < sl.min ? 'under' : n >= sl.max ? 'full' : 'ok';
   const chips = ids.map(id => {
     const e = empById(id), fl = [];
-    if (availOf(id, sl) === 'no') fl.push('סימן שלא יכול');
+    const av0 = availOf(id, sl);
+    if (av0 === 'no') fl.push('סימן שלא יכול');
+    if (av0 === 'off') fl.push('בחופש');
     const c = conflictsFor(id, sl, slots, asg);
     if (c.rest) fl.push('מנוחה קצרה'); if (c.overlap) fl.push('חפיפה');
     return `<span class="chip ${e?.isCommander ? 'cmd' : ''} ${fl.length ? 'warn' : ''}" title="${esc(fl.join(' · '))}">${e?.isCommander ? '⭐ ' : ''}${esc(e?.name || 'עובד שנמחק')}${fl.length ? ' ⚠' : ''}${locked ? '' : `<button data-act="unassign" data-slot="${sl.key}" data-emp="${esc(id)}" aria-label="הסר">×</button>`}</span>`;
@@ -776,9 +803,9 @@ function slotEdit(sl, slots, asg, locked=false){
   if (n < sl.max && !locked){
     const opts = activeEmps().filter(e => !ids.includes(e.id)).map(e => {
       const a = availOf(e.id, sl), c = conflictsFor(e.id, sl, slots, asg), cnt = countOf(e.id, slots, asg);
-      const rank = c.overlap ? 4 : a === 'no' ? 3 : c.rest ? 2 : a === 'pref' ? 0 : 1;
-      const mark = c.overlap ? '⛔ ' : a === 'no' ? '✗ ' : c.rest ? '⏱ ' : a === 'pref' ? '★ ' : '';
-      return { rank, cnt, html:`<option value="${esc(e.id)}" ${c.overlap ? 'disabled' : ''}>${mark}${esc(e.name)} (${cnt})</option>` };
+      const rank = c.overlap ? 5 : a === 'off' ? 4 : a === 'no' ? 3 : c.rest || cnt >= weekMax(e.id) ? 2 : a === 'pref' ? 0 : 1;
+      const mark = c.overlap ? '⛔ ' : a === 'off' ? '🏖 ' : a === 'no' ? '✗ ' : c.rest ? '⏱ ' : a === 'pref' ? '★ ' : '';
+      return { rank, cnt, html:`<option value="${esc(e.id)}" ${c.overlap ? 'disabled' : ''}>${mark}${esc(e.name)} (${cnt})${cnt >= weekMax(e.id) ? ' · הגיע למקסימום' : ''}</option>` };
     }).sort((x, y) => x.rank - y.rank || x.cnt - y.cnt).map(o => o.html).join('');
     sel = `<select data-change="assign" data-slot="${sl.key}" aria-label="הוסף עובד"><option value="">+ הוסף</option>${opts}</select>`;
   }
@@ -790,15 +817,39 @@ function summaryCard(slots, asg){
     const my = slots.filter(sl => (asg[sl.key] || []).includes(e.id));
     const nights = my.filter(sl => NIGHT_CODES.has(sl.code)).length;
     const hrs = my.reduce((h, s) => h + s.hours, 0);
-    return `<tr><td>${e.isCommander ? '⭐ ' : ''}${esc(e.name)}</td><td>${my.length}</td><td>${nights}</td><td>${hrs}</td><td>${S.availability[e.id] ? '✓' : '<span class="muted">—</span>'}</td></tr>`;
+    const ab = absenceOf(e.id);
+    return `<tr><td>${e.isCommander ? '⭐ ' : ''}${esc(e.name)}${ab ? `<div class="small" style="color:var(--cmd)">🏖 ${esc(absText(ab))}</div>` : ''}</td><td>${my.length}</td><td>${nights}</td><td>${hrs}</td><td>${S.availability[e.id] ? '✓' : '<span class="muted">—</span>'}</td></tr>`;
   }).join('');
   return `<div class="card"><h2>סיכום לפי עובד</h2><table class="t"><thead><tr><th>עובד</th><th>משמרות</th><th>לילות</th><th>שעות</th><th>הגיש אילוצים</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 // ----- מנהל: אילוצים -----
+function absenceEditor(e){
+  const a = absenceOf(e.id) || {}, days = a.days || [], dis = isLocked() ? 'disabled' : '';
+  return `<div class="absbox"><div class="row"><b>🏖 חופש / היעדרות בשבוע הזה</b><span class="spacer"></span>
+      <button class="btn sm" data-act="absAll" data-emp="${esc(e.id)}" ${dis}>לא עובד כל השבוע</button>
+      ${absenceOf(e.id) ? `<button class="btn sm danger" data-act="absClear" data-emp="${esc(e.id)}" ${dis}>נקה</button>` : ''}</div>
+    <div class="small muted" style="margin:6px 0 4px">ימי חופש (כל המשמרות שמתחילות ביום הזה חסומות):</div>
+    <div class="row">${DAY_SHORT.map((d, i) => `<button class="daychip ${days.includes(i) ? 'on' : ''}" data-act="absDay" data-emp="${esc(e.id)}" data-day="${i}" ${dis} aria-label="${DAYS[i]}">${d}</button>`).join('')}</div>
+    <div class="grid2" style="margin-top:8px">
+      <label class="f" style="margin:0"><span>מקסימום משמרות השבוע</span><input type="number" min="0" max="14" id="abs-max-${esc(e.id)}" data-change="absMax" data-emp="${esc(e.id)}" value="${a.maxShifts ?? ''}" placeholder="רגיל (${S.settings.maxShifts})" ${dis}></label>
+      <label class="f" style="margin:0"><span>הערה</span><input type="text" id="abs-note-${esc(e.id)}" data-change="absNote" data-emp="${esc(e.id)}" value="${esc(a.note || '')}" placeholder="למשל: חופשה מאושרת" ${dis}></label>
+    </div></div>`;
+}
+function setAbsence(empId, fn){
+  if (isLocked() || !S.draft) return;
+  const all = S.draft.absences ||= {};
+  const a = fn({ days:[], ...(all[empId] || {}) });
+  a.days = [...new Set(a.days)].sort();
+  const empty = !a.days.length && !(a.maxShifts === 0 || a.maxShifts > 0) && !a.note;
+  if (empty) delete all[empId]; else { if (!(a.maxShifts === 0 || a.maxShifts > 0)) delete a.maxShifts; if (!a.note) delete a.note; all[empId] = a; }
+  saveDraft();
+}
 function adminAvailView(){
   const emps = activeEmps(), subN = emps.filter(e => S.availability[e.id]).length;
-  let h = weekNav(S.weekId, 'week') + `<div class="card"><b>הגישו אילוצים: ${subN} מתוך ${emps.length}</b><div class="small muted">עובד שלא הגיש נחשב זמין לכל המשמרות.</div></div>`;
+  let h = weekNav(S.weekId, 'week');
+  if (S.draft === undefined) return h + loadingCard();
+  h += `<div class="card"><b>הגישו אילוצים: ${subN} מתוך ${emps.length}</b><div class="small muted">עובד שלא הגיש נחשב זמין לכל המשמרות. חופש שתסמן כאן נשמר בסידור של השבוע הזה ונשלח למנהל יחד איתו.</div></div>`;
   for (const e of emps){
     const a = S.availability[e.id], m = a?.marks || {};
     const no = BASE_SLOTS.filter(s => m[s.key] === 'no'), pref = BASE_SLOTS.filter(s => m[s.key] === 'pref');
@@ -809,7 +860,8 @@ function adminAvailView(){
         ${no.length ? `<div style="color:var(--bad)">✗ לא יכול: ${no.map(slotShort).join(', ')}</div>` : ''}
         ${pref.length ? `<div style="color:var(--ok)">★ מעדיף: ${pref.map(slotShort).join(', ')}</div>` : ''}
         ${!no.length && !pref.length ? '<div class="muted">זמין לכל המשמרות</div>' : ''}
-        ${a.note ? `<div style="margin-top:6px">💬 ${esc(a.note)}</div>` : ''}</div>` : ''}</div>`;
+        ${a.note ? `<div style="margin-top:6px">💬 ${esc(a.note)}</div>` : ''}</div>` : ''}
+      ${absenceEditor(e)}</div>`;
   }
   return h;
 }
@@ -1024,6 +1076,9 @@ const A = {
     if (!confirm(`להסיר את ${d.email} מרשימת המנהלים?`)) return;
     try { await api.set('config/roles', { admins:S.roles.admins.filter(x => x !== d.email) }, true); } catch(e){ toast(errMsg(e), 'bad'); }
   },
+  absDay: d => setAbsence(d.emp, a => { const n = Number(d.day); a.days = a.days.includes(n) ? a.days.filter(x => x !== n) : [...a.days, n]; return a; }),
+  absAll: d => setAbsence(d.emp, a => { a.days = [0,1,2,3,4,5,6]; return a; }),
+  absClear: d => { if (confirm(`לנקות את החופש של ${empById(d.emp)?.name} בשבוע הזה?`)) setAbsence(d.emp, () => ({ days:[] })); },
   approve: d => approveSwap(d.id),
   reject: async d => { try { await api.set('swaps/'+d.id, { status:'rejected', decidedAt:Date.now() }, true); toast('הבקשה נדחתה'); } catch(e){ toast(errMsg(e), 'bad'); } },
   addEmp: async () => { try { await api.set('employees/'+api.newId('employees'), { name:'עובד חדש', email:'', isCommander:false, active:true }); } catch(e){ toast(errMsg(e), 'bad'); } },
@@ -1110,6 +1165,8 @@ const C = {
     api.set('employees/'+id, { [k]:v }, true).catch(e => toast(errMsg(e), 'bad'));
   },
   note: t => { S.myAvail.note = t.value; saveMyAvail(); },
+  absMax: t => { const v = t.value.trim(); setAbsence(t.dataset.emp, a => { a.maxShifts = v === '' ? null : Math.max(0, Math.floor(Number(v))); return a; }); },
+  absNote: t => setAbsence(t.dataset.emp, a => { a.note = t.value.trim(); return a; }),
   swapTo: t => { S.ui.swapTo = t.value; S.ui.swapToSlot = ''; render(); },
   swapToSlot: t => { S.ui.swapToSlot = t.value; }
 };
