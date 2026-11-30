@@ -65,9 +65,24 @@ label.f{display:block;margin-bottom:10px} label.f>span{display:block;font-size:1
 .cnt.under{background:var(--bad-soft);color:var(--bad)} .cnt.ok{background:var(--ok-soft);color:var(--ok)} .cnt.full{background:var(--brand-soft);color:var(--brand)}
 .chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .chip{display:inline-flex;align-items:center;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-weight:600;font-size:14px}
-.chip.cmd{background:var(--cmd-soft);border-color:#dccbff;color:var(--cmd)}
-.chip.me{background:var(--brand);border-color:var(--brand);color:#fff}
-.chip.warn{border-color:var(--bad);box-shadow:0 0 0 1px var(--bad) inset}
+.chip.me{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--ink)}
+.chip.warn{outline:2px dashed var(--warn);outline-offset:1px}
+.pill.offered{background:var(--brand-soft);color:var(--brand)} .pill.declined{background:var(--bad-soft);color:var(--bad)}
+.daychip.vac{background:var(--ok);border-color:var(--ok);color:#fff;opacity:1 !important}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.cal .hd{text-align:center;font-size:12px;color:var(--muted);padding:2px 0}
+.cal .cell{aspect-ratio:1;border:1px solid var(--line);background:#fff;border-radius:10px;font-weight:600;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:14px;min-width:0}
+.cal button.cell{cursor:pointer} .cal button.cell[disabled]{cursor:default}
+.cal .cell.past{opacity:.35} .cal .cell.today{box-shadow:inset 0 0 0 2px var(--ink)}
+.cal .cell.appr{background:var(--ok-soft);border-color:var(--ok);color:var(--ok)} .cal .cell.pend{background:var(--warn-soft);border-color:var(--warn);color:var(--warn)}
+.cal .cell.sel{background:var(--brand);border-color:var(--brand);color:#fff}
+.cal .dots{display:flex;gap:2px;flex-wrap:wrap;justify-content:center;max-width:100%}
+.cal .d{width:8px;height:8px;border-radius:50%;display:block;box-sizing:border-box} .cal .d.ring{background:transparent !important;border:2px solid}
+.cnote{font-weight:500;font-size:13px}
+.slot.agaf{background:#fafbfd}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-inline-end:6px;vertical-align:middle}
+.namecell{display:flex;gap:6px;align-items:center}
+.namecell input[type=color]{width:38px;height:38px;padding:2px;border:1px solid var(--line);border-radius:10px;background:#fff;flex:none;cursor:pointer}
 .chip button{border:0;background:none;cursor:pointer;font-size:17px;line-height:1;padding:0 2px;color:inherit;opacity:.6}
 .chips select{width:auto;min-width:118px;padding:5px 8px;border-radius:999px;font-size:14px;border-style:dashed;background:#fff}
 .issues .it{padding:6px 0;border-bottom:1px dashed var(--line);font-size:14px} .issues .it:last-child{border-bottom:0}
@@ -91,6 +106,7 @@ table.t{width:100%;border-collapse:collapse;font-size:14px} .t th,.t td{padding:
 .demo-bar button{border:0;background:none;color:inherit;text-decoration:underline;cursor:pointer;font-size:13px}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(140px);background:#172033;color:#fff;padding:11px 18px;border-radius:12px;font-size:14px;transition:transform .25s;z-index:50;max-width:90vw;text-align:center}
 #toast.show{transform:translateX(-50%) translateY(0)} #toast.bad{background:var(--bad)} #toast.ok{background:var(--ok)}
+.legend-box summary{cursor:pointer}
 .legend{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
 .empty{text-align:center;color:var(--muted);padding:22px 10px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -147,13 +163,16 @@ function getSlots(satMode){
   }
   s.push(mk(5,'M','בוקר','07:00','19:00',1,2));      // שישי
   s.push(mk(5,'N','לילה','19:00','07:00',1,1));
-  if (satMode === '12h'){                             // שבת — מצב חוסר בעובדים
-    s.push(mk(6,'M12','בוקר','07:00','19:00',1,2));
-    s.push(mk(6,'N12','לילה','19:00','07:00',1,1));
-  } else {                                            // שבת — רגיל
+  if (satMode === 'base'){                            // שבת — בסיס לסימון אילוצים (3 משמרות של 8 שעות)
     s.push(mk(6,'A','בוקר','07:00','15:00',1,2));
     s.push(mk(6,'B','צהריים','15:00','23:00',1,2));
     s.push(mk(6,'C','לילה','23:00','07:00',1,1));
+  } else {                                            // שבת — בשיבוץ בוחרים חופשי: 8-8-8, 12-12 או שילוב. אין מינימום למשמרת, רק כיסוי של כל השעות
+    s.push({ ...mk(6,'A','בוקר','07:00','15:00',0,2), sat:true });
+    s.push({ ...mk(6,'B','צהריים','15:00','23:00',0,2), sat:true });
+    s.push({ ...mk(6,'C','לילה','23:00','07:00',0,1), sat:true });
+    s.push({ ...mk(6,'M12','בוקר ארוך','07:00','19:00',0,2), sat:true });
+    s.push({ ...mk(6,'N12','לילה ארוך','19:00','07:00',0,1), sat:true });
   }
   return s;
 }
@@ -162,8 +181,8 @@ function mk(day, code, name, start, end, min, max){
   if (en <= st) en += 1440;
   return { key:`${day}-${code}`, day, code, name, start, end, min, max, s:st, e:en, hours:(en-st)/60 };
 }
-const BASE_SLOTS = getSlots('8h');
-const ALL_SLOTS = [...BASE_SLOTS, ...getSlots('12h').filter(s => s.day === 6)];
+const BASE_SLOTS = getSlots('base');
+const ALL_SLOTS = getSlots();
 const NIGHT_CODES = new Set(['N','N12','C']);
 // קבוצות לחסימה: בקרים ראשון–שישי, לילות ראשון–חמישי, סוף שבוע = שישי לילה עד שבת לילה
 const BLOCK_MORNINGS = BASE_SLOTS.filter(s => s.code === 'M' && s.day <= 5).map(s => s.key);
@@ -272,7 +291,7 @@ function demoSeed(){
   return m;
 }
 function initDemo(){
-  const KEY = 'shibutz-demo-v3';
+  const KEY = 'shibutz-demo-v4';
   let mem = null, canLS = true;
   try { mem = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch(e){ canLS = false; }
   if (!mem) mem = demoSeed();
@@ -309,18 +328,34 @@ const S = {
   draft:undefined, published:undefined, prevShifts:{}, availability:{}, myAvail:undefined,
   swaps:[], pendingSwaps:[], swapsFrom:[], swapsTo:[], lastAccess:'',
   roles:{ admins:[], schedulers:[] }, rolesLoaded:false, isScheduler:false, roleSig:'', pendingWeeks:[],
+  vacations:[],
   ui:{}
 };
 let globalUnsubs = [], meUnsubs = [], weekUnsubs = [], roleUnsubs = [];
 const unsubAll = arr => { arr.forEach(u => { try { u && u(); } catch(e){} }); return []; };
 const empById = id => S.employees.find(e => e.id === id);
+// צבע לכל עובד — אפשר לשנות בהגדרות. דין תמיד אדום כברירת מחדל
+const DEFAULT_COLORS = { dean:'#dc2626', dor:'#2563eb', kashi:'#16a34a', oren:'#7c3aed', mark:'#ea580c', tzachi:'#0891b2', amit:'#db2777' };
+const EXTRA_COLORS = ['#4f46e5','#65a30d','#b45309','#0d9488','#9333ea','#475569','#be123c','#0369a1'];
+function empColor(id){
+  const e = empById(id);
+  if (e?.color) return e.color;
+  if (DEFAULT_COLORS[id]) return DEFAULT_COLORS[id];
+  let h = 0; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return EXTRA_COLORS[h % EXTRA_COLORS.length];
+}
+function chipStyle(id, solid=false){
+  const c = empColor(id);
+  return solid ? `background:${c};border-color:${c};color:#fff` : `background:${c}1a;border-color:${c};color:${c}`;
+}
 const activeEmps = () => S.employees.filter(e => e.active !== false);
 
 async function onUser(user){
   globalUnsubs = unsubAll(globalUnsubs); meUnsubs = unsubAll(meUnsubs); weekUnsubs = unsubAll(weekUnsubs); roleUnsubs = unsubAll(roleUnsubs);
   Object.assign(S, { user, me:null, isAdmin:false, isScheduler:false, employees:[], empLoaded:false, accessDenied:false, settings:{ ...DEFAULT_SETTINGS },
     pendingSwaps:[], swapsFrom:[], swapsTo:[], swaps:[], lastAccess:'', draft:undefined, published:undefined, myAvail:undefined,
-    roles:{ admins:[], schedulers:[] }, rolesLoaded:false, roleSig:'', pendingWeeks:[] });
+    roles:{ admins:[], schedulers:[] }, rolesLoaded:false, roleSig:'', pendingWeeks:[], vacations:[] });
+  vacCache = {};
   S.ui = { email:S.ui.email || '' };
   if (!user || (!DEMO && !user.emailVerified)) { render(); return; }
   S.email = (user.email || '').toLowerCase();
@@ -350,7 +385,11 @@ function settle(){
     S.tab = isA ? 'schedule' : 'myschedule';
     S.weekId = isA ? nextWeekId() : currentWeekId();
     S.availWeek = nextWeekId();
-    roleUnsubs = unsubAll(roleUnsubs); S.pendingSwaps = []; S.pendingWeeks = [];
+    roleUnsubs = unsubAll(roleUnsubs); S.pendingSwaps = []; S.pendingWeeks = []; S.vacations = []; vacCache = {};
+    const onVac = l => { S.vacations = l; vacCache = {}; render(); };
+    // מנהלים ומשבץ רואים את כל החופשות; עובד רואה רק את שלו
+    if (isA || isSch) roleUnsubs.push(api.watchQuery('vacations', [], onVac, () => {}));
+    else if (S.me) roleUnsubs.push(api.watchQuery('vacations', [['email','==',email]], onVac, () => {}));
     if (isA){
       roleUnsubs.push(api.watchQuery('swaps', [['status','==','pending']], l => { S.pendingSwaps = l.sort(byCreated); render(); }, () => {}));
       roleUnsubs.push(api.watchQuery('weeks', [['review.status','==','pending']], l => { S.pendingWeeks = l.sort((a,b) => a.id.localeCompare(b.id)); render(); }, () => {}));
@@ -441,7 +480,29 @@ async function loadMyAvail(){
 // חופש / היעדרות לשבוע — נשמר בטיוטת השבוע, המשבץ או המנהל מסמנים
 const DAY_SHORT = ['א׳','ב׳','ג׳','ד׳','ה׳','ו׳','ש׳'];
 const absenceOf = empId => S.draft?.absences?.[empId] || null;
-const isOff = (empId, sl) => !!absenceOf(empId)?.days?.includes(sl.day);   // לפי יום תחילת המשמרת
+// חופשות מהיומן (אוסף vacations): בקשה של עובד -> אישור מנהל -> חוסם שיבוץ
+let vacCache = {};
+const MONTHS = ['ינואר','פברואר','מרץ','אפריל','מאי','יוני','יולי','אוגוסט','ספטמבר','אוקטובר','נובמבר','דצמבר'];
+const todayYmd = () => ymd(new Date());
+const dmy = s0 => { const d = parseYmd(s0); return `${pad(d.getDate())}/${pad(d.getMonth()+1)}/${String(d.getFullYear()).slice(2)}`; };
+const vacCovers = (v, date) => v.from <= date && date <= v.to;
+const vacLen = v => Math.round((parseYmd(v.to) - parseYmd(v.from)) / 864e5) + 1;
+const vacRange = v => v.from === v.to ? dmy(v.from) : `${dmy(v.from)} – ${dmy(v.to)}`;
+function vacDays(empId, weekId = S.weekId, status = 'approved'){     // אילו ימים בשבוע (0-6) העובד בחופשה
+  const key = `${weekId}|${empId}|${status}`;
+  if (vacCache[key]) return vacCache[key];
+  const mine = S.vacations.filter(v => v.empId === empId && v.status === status), r = [];
+  if (mine.length) for (let d = 0; d < 7; d++){ const dt = addDays(weekId, d); if (mine.some(v => vacCovers(v, dt))) r.push(d); }
+  return vacCache[key] = r;
+}
+const daysText = days => days.length === 7 ? 'כל השבוע' : days.map(d => DAY_SHORT[d]).join(' ');
+function offText(empId){
+  const parts = [], vd = vacDays(empId);
+  if (vd.length) parts.push('חופשה מאושרת: ' + daysText(vd));
+  const a = absText(absenceOf(empId)); if (a) parts.push(a);
+  return parts.join(' · ');
+}
+const isOff = (empId, sl) => !!absenceOf(empId)?.days?.includes(sl.day) || vacDays(empId).includes(sl.day);   // לפי יום תחילת המשמרת
 function weekMax(empId){ const m = absenceOf(empId)?.maxShifts; return (m === 0 || m > 0) ? m : S.settings.maxShifts; }
 function absText(a){
   if (!a) return '';
@@ -466,9 +527,13 @@ function availOf(empId, sl){
   return res;
 }
 const overlaps = (a,b) => a.s < b.e && b.s < a.e;
-function empIntervals(id, slots, asg, withPrev=true){
+// משמרת אגף = משמרת שהעובד עושה במקום אחר. נחשבת לעבודה: חוסמת חפיפה, נכנסת לחישוב מנוחה ולמספר המשמרות
+function agafIv(g){ const s0 = g.day*1440 + toMin(g.start); let e0 = g.day*1440 + toMin(g.end); if (e0 <= s0) e0 += 1440; return { s:s0, e:e0, label:`משמרת אגף ${DAYS[g.day]}`, key:'agaf:' + g.id }; }
+const agafOf = (id, list = S.draft?.agaf) => (list || []).filter(g => g.empId === id);
+function empIntervals(id, slots, asg, withPrev=true, agafList){
   const r = withPrev ? [...(S.prevShifts[id] || [])] : [];
   for (const sl of slots) if ((asg[sl.key] || []).includes(id)) r.push({ s:sl.s, e:sl.e, label:slotShort(sl), key:sl.key });
+  for (const g of agafOf(id, agafList)) r.push(agafIv(g));
   return r.sort((a,b) => a.s - b.s);
 }
 function conflictsFor(id, sl, slots, asg){
@@ -479,10 +544,20 @@ function conflictsFor(id, sl, slots, asg){
     rest: ivs.some(iv => !overlaps(iv, sl) && !(sl.s >= iv.e + rest || sl.e + rest <= iv.s))
   };
 }
-const countOf = (id, slots, asg) => slots.filter(sl => (asg[sl.key] || []).includes(id)).length;
+const countOf = (id, slots, asg) => slots.filter(sl => (asg[sl.key] || []).includes(id)).length + agafOf(id).length;
 
+const SAT_FROM = 6*1440 + 7*60, SAT_TO = 7*1440 + 7*60;      // שבת 07:00 עד ראשון 07:00
+const hhmm = m => `${pad(Math.floor((m % 1440) / 60))}:${pad(m % 60)}`;
+function satGaps(slots, asg){                                 // חלונות זמן בשבת שאין בהם אף עובד
+  const iv = slots.filter(sl => sl.sat && (asg[sl.key] || []).length).map(sl => [sl.s, sl.e]).sort((a, b) => a[0] - b[0]);
+  const gaps = []; let cur = SAT_FROM;
+  for (const [a, b] of iv){ if (a > cur) gaps.push([cur, a]); cur = Math.max(cur, b); }
+  if (cur < SAT_TO) gaps.push([cur, SAT_TO]);
+  return gaps;
+}
 function computeIssues(slots, asg){
   const errors = [], warns = [], st = S.settings, rest = st.restHours * 60;
+  for (const [a, b] of satGaps(slots, asg)) errors.push(`שבת: אין אף עובד בין \u2066${hhmm(a)}\u2069 ל-\u2066${hhmm(b)}\u2069`);
   for (const sl of slots){
     const ids = asg[sl.key] || [];
     if (ids.length < sl.min) errors.push(`${slotShort(sl)}: משובצים ${ids.length} מתוך מינימום ${sl.min}`);
@@ -509,18 +584,36 @@ function computeIssues(slots, asg){
     if (e && e.active === false) warns.push(`${name} מסומן כלא פעיל אבל משובץ`);
     if (!e) warns.push(`יש שיבוץ של עובד שנמחק`);
   }
+  for (const e of activeEmps()){
+    const pd = vacDays(e.id, S.weekId, 'pending');
+    if (pd.length) warns.push(`${e.name}: בקשת חופשה שעוד ממתינה לאישור מנהל (${daysText(pd)})`);
+  }
   return { errors, warns };
 }
 
 function autoSchedule(full){
+  // שבת: קודם מנסים 3 משמרות של 8 שעות; אם לא מצליחים לכסות את כל השעות, מנסים 2 משמרות של 12
+  const first = autoRun(full, null);
+  if (first.pattern === '12h' || !satGaps(curSlots(), first.asg).length) return first;
+  const alt = autoRun(full, '12h');
+  return alt && !satGaps(curSlots(), alt.asg).length ? alt : first;
+}
+function autoRun(full, force){
   const slots = curSlots();
   const asg = {};
   slots.forEach(sl => asg[sl.key] = (S.draft.assignments[sl.key] || []).filter(id => empById(id)));
-  const emps = activeEmps(), rest = S.settings.restHours * 60, maxS = S.settings.maxShifts;
+  const used = code => asg['6-' + code]?.length > 0;
+  const manual12 = used('M12') || used('N12'), manual8 = used('A') || used('B') || used('C');
+  if (force === '12h' && manual8) return null;                      // לא נוגעים במה ששובץ ידנית
+  const pattern = force || (manual12 && !manual8 ? '12h' : '8h');
+  const inPattern = sl => !sl.sat || (pattern === '12h' ? ['M12','N12'] : ['A','B','C']).includes(sl.code);
+  const need = sl => sl.sat ? (inPattern(sl) ? 1 : 0) : sl.min;
+  const cap = sl => inPattern(sl) ? sl.max : 0;
+  const emps = activeEmps(), rest = S.settings.restHours * 60;
   const mine = id => slots.filter(sl => asg[sl.key].includes(id));
-  const ivs = id => [...(S.prevShifts[id] || []), ...mine(id)];
+  const ivs = id => [...(S.prevShifts[id] || []), ...mine(id), ...agafOf(id).map(agafIv)];
   const hours = id => mine(id).reduce((h, sl) => h + sl.hours, 0);
-  const can = (e, sl) => !asg[sl.key].includes(e.id) && !['no','off'].includes(availOf(e.id, sl)) && mine(e.id).length < weekMax(e.id)
+  const can = (e, sl) => !asg[sl.key].includes(e.id) && !['no','off'].includes(availOf(e.id, sl)) && mine(e.id).length + agafOf(e.id).length < weekMax(e.id)
     && ivs(e.id).every(iv => sl.s >= iv.e + rest || sl.e + rest <= iv.s);
   const rnd = new Map(emps.map(e => [e.id, Math.random()]));
   const score = (e, sl) => hours(e.id) - (availOf(e.id, sl) === 'pref' ? 8 : 0) + rnd.get(e.id);
@@ -535,7 +628,7 @@ function autoSchedule(full){
   // שלב 1: מינימום — קודם המשמרת עם הכי מעט מועמדים
   const stuck = new Set();
   for (let guard = 0; guard < 500; guard++){
-    const under = slots.filter(sl => asg[sl.key].length < sl.min && !stuck.has(sl.key));
+    const under = slots.filter(sl => asg[sl.key].length < need(sl) && !stuck.has(sl.key));
     if (!under.length) break;
     let best = null, bestN = Infinity;
     for (const sl of under){ const n = emps.filter(e => can(e, sl)).length; if (n < bestN){ bestN = n; best = sl; } }
@@ -547,21 +640,33 @@ function autoSchedule(full){
     let added = true;
     while (added){
       added = false;
-      const open = slots.filter(sl => asg[sl.key].length < sl.max).sort((a, b) => asg[a.key].length/a.max - asg[b.key].length/b.max);
+      const open = slots.filter(sl => asg[sl.key].length < cap(sl)).sort((a, b) => asg[a.key].length/a.max - asg[b.key].length/b.max);
       for (const sl of open){ const e = pick(sl); if (e){ asg[sl.key].push(e.id); added = true; break; } }
     }
   }
   slots.forEach(sl => { if (!asg[sl.key].length) delete asg[sl.key]; });
-  return { asg, stuck:[...stuck] };
+  return { asg, stuck:[...stuck], pattern };
 }
 
 function curSlots(){ return getSlots(S.draft?.satMode || '8h'); }
 function normKey(asg, mode){ return (mode||'8h') + '|' + getSlots(mode).map(s => s.key + ':' + [...(asg?.[s.key] || [])].sort().join(',')).join(';'); }
 function cleanAsg(asg, slots){ const o = {}; slots.forEach(s => { const a = asg?.[s.key] || []; if (a.length) o[s.key] = [...a]; }); return o; }
+// מה שעובר לעובדים בפרסום: שיבוצים, הערות למשמרות ומשמרות אגף
+function pubPayload(d){
+  const mode = d?.satMode || '8h', slots = getSlots(mode), asg = cleanAsg(d?.assignments, slots), notes = {};
+  for (const k of Object.keys(asg)){ const o = {}; for (const id of asg[k]) if (d?.notes?.[k]?.[id]) o[id] = d.notes[k][id]; if (Object.keys(o).length) notes[k] = o; }
+  const agaf = [...(d?.agaf || [])].map(g => ({ id:g.id, empId:g.empId, day:g.day, start:g.start, end:g.end, note:g.note || '' })).sort((a, b) => a.id.localeCompare(b.id));
+  return { assignments:asg, satMode:mode, notes, agaf };
+}
+function cmpKey(d){
+  const p = pubPayload(d);
+  const sortObj = o => Object.fromEntries(Object.keys(o).sort().map(k => [k, Array.isArray(o[k]) ? [...o[k]].sort() : (typeof o[k] === 'object' ? sortObj(o[k]) : o[k])]));
+  return JSON.stringify([p.satMode, sortObj(p.assignments), sortObj(p.notes), p.agaf]);
+}
 function publishStatus(){
   if (S.draft?.review?.status === 'pending') return { cls:'draft', text:'⏳ ממתין לאישור מנהל' };
   if (!S.published) return { cls:'draft', text:'טיוטה — טרם פורסם' };
-  const same = normKey(S.draft.assignments, S.draft.satMode) === normKey(S.published.assignments, S.published.satMode);
+  const same = cmpKey(S.draft) === cmpKey(S.published);
   return same ? { cls:'pub', text:'פורסם ✓' } : { cls:'changed', text:'יש שינויים שלא פורסמו' };
 }
 const isLocked = () => !S.isAdmin && S.draft?.review?.status === 'pending';
@@ -602,11 +707,16 @@ async function approveSwap(id){
         if (gap < rest) warn.push(`${empById(eid)?.name}: ${gap < 0 ? 'חפיפה' : 'רק ' + fmtH(gap) + ' מנוחה'} בין ${ivs[i-1].label} לבין ${ivs[i].label}`);
       }
     }
+    for (const [eid, key] of [[sw.toEmp, sw.fromSlot], [sw.fromEmp, sw.toSlot]]){
+      const sl = key && slotByKey(key);
+      if (sl && vacDays(eid, sw.weekId).includes(sl.day)) warn.push(`${empById(eid)?.name} בחופשה מאושרת ביום ${DAYS[sl.day]}`);
+    }
     if (warn.length && !confirm('שים לב:\n' + warn.join('\n') + '\n\nלאשר בכל זאת?')) return;
-    await api.set('published/'+sw.weekId, { ...pub, assignments:newA, updatedAt:Date.now() });
+    const dropNotes = n => { const o = clone(n || {}); if (o[sw.fromSlot]) delete o[sw.fromSlot][sw.fromEmp]; if (sw.toSlot && o[sw.toSlot]) delete o[sw.toSlot][sw.toEmp]; return o; };
+    await api.set('published/'+sw.weekId, { ...pub, assignments:newA, notes:dropNotes(pub.notes), updatedAt:Date.now() });
     const dr = await api.get('weeks/'+sw.weekId);
-    if (dr){ try { await api.set('weeks/'+sw.weekId, { ...dr, assignments:applySwap(dr.assignments || {}, sw, true) }); } catch(e){} }
-    await api.set('swaps/'+sw.id, { status:'approved', decidedAt:Date.now() }, true);
+    if (dr){ try { await api.set('weeks/'+sw.weekId, { ...dr, assignments:applySwap(dr.assignments || {}, sw, true), notes:dropNotes(dr.notes) }); } catch(e){} }
+    await api.set('swaps/'+sw.id, { status:'approved', decidedAt:Date.now(), decidedBy:S.me?.name || S.email }, true);
     toast('ההחלפה אושרה והסידור עודכן', 'ok');
   } catch(e){ toast(errMsg(e), 'bad'); }
 }
@@ -706,9 +816,9 @@ function headerView(){
 }
 function tabsView(){
   const tabs = S.view === 'admin'
-    ? (S.isAdmin ? [['schedule','שיבוץ', S.pendingWeeks.length], ['avail','אילוצים'], ['swaps','החלפות', S.pendingSwaps.length], ['settings','הגדרות']]
-                 : [['schedule','שיבוץ'], ['avail','אילוצים']])
-    : [['myschedule','הסידור'], ['myavail','אילוצים'], ['myswaps','החלפות', [...S.swapsFrom, ...S.swapsTo].filter(s => s.status === 'pending').length]];
+    ? (S.isAdmin ? [['schedule','שיבוץ', S.pendingWeeks.length], ['avail','אילוצים'], ['swaps','החלפות', S.pendingSwaps.length], ['vac','חופשות', S.vacations.filter(v => v.status === 'pending').length], ['settings','הגדרות']]
+                 : [['schedule','שיבוץ'], ['avail','אילוצים'], ['vac','חופשות']])
+    : [['myschedule','הסידור', myUpdates().length], ['myavail','אילוצים'], ['myswaps','החלפות', S.swapsTo.filter(x => x.status === 'offered').length], ['myvac','חופשות']];
   return `<nav class="tabs"><div class="tabs-in">${tabs.map(([k, l, b]) =>
     `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-tab="${k}">${l}${b ? `<span class="badge">${b}</span>` : ''}</button>`).join('')}</div></nav>`;
 }
@@ -717,10 +827,12 @@ function mainView(){
     if (S.tab === 'avail') return adminAvailView();
     if (S.tab === 'swaps' && S.isAdmin) return adminSwapsView();
     if (S.tab === 'settings' && S.isAdmin) return settingsView();
+    if (S.tab === 'vac') return adminVacView();
     return adminScheduleView();
   }
   if (S.tab === 'myavail') return empAvailView();
   if (S.tab === 'myswaps') return empSwapsView();
+  if (S.tab === 'myvac') return empVacView();
   return empScheduleView();
 }
 const loadingCard = () => `<div class="card empty">טוען...</div>`;
@@ -739,7 +851,7 @@ function adminScheduleView(){
   let h = weekNav(S.weekId, 'week');
   if (S.draft === undefined) return h + loadingCard();
   if (!S.employees.length) h += `<div class="card msg">עדיין אין עובדים במערכת. עבור ללשונית "הגדרות" כדי לטעון אותם.</div>`;
-  const slots = curSlots(), asg = S.draft.assignments, sat = S.draft.satMode || '8h';
+  const slots = curSlots(), asg = S.draft.assignments;
   const iss = computeIssues(slots, asg), ps = publishStatus(), rv = S.draft.review || {}, locked = isLocked(), dis = locked ? 'disabled' : '';
   if (S.isAdmin){
     const others = S.pendingWeeks.filter(w => w.id !== S.weekId);
@@ -747,7 +859,7 @@ function adminScheduleView(){
     if (rv.status === 'pending') h += `<div class="card" style="border:2px solid var(--warn);background:var(--warn-soft)">
       <b>📋 ${esc(rv.submittedBy || 'המשבץ')} שלח את הסידור לאישור</b> <span class="small muted">${fmtDT(rv.submittedAt)}</span>
       ${rv.submitNote ? `<div class="small" style="margin-top:4px">💬 ${esc(rv.submitNote)}</div>` : ''}
-      ${(() => { const ab = Object.entries(S.draft.absences || {}).filter(([id]) => empById(id)); return ab.length ? `<div class="small" style="margin-top:6px"><b>🏖 חופשים והיעדרויות שסומנו:</b>${ab.map(([id, a]) => `<div>${esc(empById(id).name)}: ${esc(absText(a))}</div>`).join('')}</div>` : ''; })()}
+      ${(() => { const ab = activeEmps().map(e => [e.name, offText(e.id)]).filter(x => x[1]); return ab.length ? `<div class="small" style="margin-top:6px"><b>🏖 חופשים והיעדרויות בשבוע הזה:</b>${ab.map(([n, t]) => `<div>${esc(n)}: ${esc(t)}</div>`).join('')}</div>` : ''; })()}
       <div class="small muted" style="margin-top:4px">בדוק את הסידור למטה. אפשר לתקן בעצמך לפני האישור.</div>
       <div class="row" style="margin-top:10px"><button class="btn ok" data-act="publish">✓ אשר ופרסם</button><button class="btn danger" data-act="rejectReview">החזר למשבץ</button></div></div>`;
   } else {
@@ -763,33 +875,58 @@ function adminScheduleView(){
       ${S.published?.publishedAt ? `<span class="small muted">${fmtDT(S.published.updatedAt || S.published.publishedAt)}</span>` : ''}
       <span class="spacer"></span>${mainBtn}
     </div>
-    <div class="row" style="margin-top:12px"><span class="small muted">שבת:</span>
-      <div class="seg"><button class="${sat === '8h' ? 'on' : ''}" data-act="satMode" data-mode="8h" ${dis}>3 משמרות של 8 ש׳</button><button class="${sat === '12h' ? 'on' : ''}" data-act="satMode" data-mode="12h" ${dis}>2 משמרות של 12 ש׳ (חוסר)</button></div>
-    </div>
     <div class="row" style="margin-top:12px">
       <button class="btn sm" data-act="auto" data-full="0" ${dis}>⚡ השלם עד המינימום</button>
       <button class="btn sm" data-act="auto" data-full="1" ${dis}>⚡ שבץ מלא</button>
       <span class="spacer"></span><button class="btn sm danger" data-act="clear" ${dis}>נקה הכול</button>
     </div>
-    <div class="legend" style="margin-top:10px"><span>★ מעדיף</span><span>✗ לא יכול</span><span>⏱ מנוחה קצרה</span><span>⛔ חפיפה</span><span>🏖 חופש</span><span>⭐ מפקד</span><span>(מס׳) = משמרות השבוע</span></div>
+    <details class="legend-box" style="margin-top:10px"><summary class="small muted">מה אומרים הסימנים?</summary>
+      <div class="legend" style="margin-top:6px"><span>★ מעדיף</span><span>✗ לא יכול</span><span>🏖 בחופש</span><span>⏱ מנוחה קצרה</span><span>⛔ כבר משובץ באותה שעה</span><span>⭐ מפקד</span><span>(מס׳) = כמה משמרות כבר יש לו השבוע</span></div></details>
   </div>`;
-  if (iss.errors.length || iss.warns.length){
-    h += `<div class="card issues"><h2>בדיקות (${iss.errors.length + iss.warns.length})</h2>
-      ${iss.errors.map(x => `<div class="it err">● ${esc(x)}</div>`).join('')}${iss.warns.map(x => `<div class="it wrn">▲ ${esc(x)}</div>`).join('')}</div>`;
+  const empty = !Object.values(asg).some(a => a?.length);
+  if (empty){
+    h += `<div class="card msg">הסידור לשבוע הזה עוד ריק. אפשר ללחוץ <b>⚡ שבץ מלא</b> כדי לקבל הצעה מוכנה ואז לתקן ידנית, או לשבץ ידנית דרך "+ הוסף" בכל משמרת.</div>`;
+  } else if (iss.errors.length || iss.warns.length){
+    h += `<div class="card issues"><div class="row">
+        ${iss.errors.length ? `<span class="pill rejected" style="font-size:13px">${iss.errors.length} חוסרים באיוש</span>` : ''}
+        ${iss.warns.length ? `<span class="pill pending" style="font-size:13px">${iss.warns.length} אזהרות</span>` : ''}</div>
+      <details style="margin-top:8px"><summary class="small" style="cursor:pointer">הצג פרטים</summary>
+      ${iss.errors.map(x => `<div class="it err">● ${esc(x)}</div>`).join('')}${iss.warns.map(x => `<div class="it wrn">▲ ${esc(x)}</div>`).join('')}</details></div>`;
   } else {
     h += `<div class="card" style="color:var(--ok);font-weight:600">✓ כל המשמרות מאוישות לפחות במינימום ואין חריגות</div>`;
   }
   h += '<div class="days">';
   for (let d = 0; d < 7; d++){
     h += `<div class="card day"><div class="day-h"><span>${DAYS[d]}</span><span class="muted small">${dm(addDays(S.weekId, d))}</span></div>
-      ${slots.filter(s => s.day === d).map(sl => slotEdit(sl, slots, asg, locked)).join('')}</div>`;
+      ${d === 6 ? '<div class="small muted" style="padding:8px 14px 0">בשבת משבצים חופשי: 3 משמרות של 8 שעות, 2 משמרות של 12, או שילוב. משמרת שלא צריך פשוט משאירים ריקה. הבדיקה היא רק שיש מישהו בכל שעה.</div>' : ''}
+      ${slots.filter(s => s.day === d).map(sl => slotEdit(sl, slots, asg, locked)).join('')}${agafEdit(d, locked)}</div>`;
   }
   h += '</div>' + summaryCard(slots, asg);
   return h;
 }
+function agafChip(g, editable){
+  const e = empById(g.empId);
+  return `<span class="chip" style="${chipStyle(g.empId)}">🏢 ${esc(e?.name || '?')} <span dir="ltr" class="small">${g.start}–${g.end}</span>${g.note ? `<span class="cnote">· ${esc(g.note)}</span>` : ''}${editable ? `<button data-act="agafDel" data-id="${esc(g.id)}" aria-label="הסר">×</button>` : ''}</span>`;
+}
+function agafEdit(d, locked){
+  const list = (S.draft.agaf || []).filter(g => g.day === d);
+  const open = S.ui.agafDay === d && !locked;
+  if (!list.length && !open) return locked ? '' : `<div class="slot agaf" style="padding:6px 14px"><button class="btn sm" style="border-style:dashed;color:var(--muted)" data-act="agafOpen" data-day="${d}">🏢 + משמרת אגף</button></div>`;
+  let h = `<div class="slot agaf"><div class="slot-h"><span class="slot-name">🏢 משמרת אגף</span><span class="small muted">עובד שעושה משמרת במקום אחר</span></div>
+    <div class="chips">${list.map(g => agafChip(g, !locked)).join('')}${!locked && !open ? `<button class="btn sm" data-act="agafOpen" data-day="${d}">+ הוסף</button>` : ''}${!list.length && locked ? '<span class="muted small">—</span>' : ''}</div>`;
+  if (open){
+    h += `<div class="swapform" style="margin-top:8px">
+      <label class="f"><span>עובד</span><select id="agaf-emp" data-bind="agafEmp"><option value="">בחר עובד</option>${activeEmps().map(e => `<option value="${esc(e.id)}" ${S.ui.agafEmp === e.id ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select></label>
+      <div class="grid2"><label class="f"><span>משעה</span><input type="time" id="agaf-start" data-bind="agafStart" value="${esc(S.ui.agafStart || '07:00')}"></label>
+      <label class="f"><span>עד שעה</span><input type="time" id="agaf-end" data-bind="agafEnd" value="${esc(S.ui.agafEnd || '19:00')}"></label></div>
+      <label class="f"><span>הערה (לא חובה)</span><input type="text" id="agaf-note" data-bind="agafNote" value="${esc(S.ui.agafNote || '')}" placeholder="למשל: אגף צפון"></label>
+      <div class="row"><button class="btn primary" data-act="agafAdd" data-day="${d}">הוסף משמרת אגף</button><button class="btn" data-act="agafClose">ביטול</button></div></div>`;
+  }
+  return h + '</div>';
+}
 function slotEdit(sl, slots, asg, locked=false){
   const ids = asg[sl.key] || [], n = ids.length;
-  const cls = n < sl.min ? 'under' : n >= sl.max ? 'full' : 'ok';
+  const cls = n < sl.min ? 'under' : n >= sl.max ? 'full' : (sl.sat && !n) ? '' : 'ok';
   const chips = ids.map(id => {
     const e = empById(id), fl = [];
     const av0 = availOf(id, sl);
@@ -797,7 +934,7 @@ function slotEdit(sl, slots, asg, locked=false){
     if (av0 === 'off') fl.push('בחופש');
     const c = conflictsFor(id, sl, slots, asg);
     if (c.rest) fl.push('מנוחה קצרה'); if (c.overlap) fl.push('חפיפה');
-    return `<span class="chip ${e?.isCommander ? 'cmd' : ''} ${fl.length ? 'warn' : ''}" title="${esc(fl.join(' · '))}">${e?.isCommander ? '⭐ ' : ''}${esc(e?.name || 'עובד שנמחק')}${fl.length ? ' ⚠' : ''}${locked ? '' : `<button data-act="unassign" data-slot="${sl.key}" data-emp="${esc(id)}" aria-label="הסר">×</button>`}</span>`;
+    return `<span class="chip ${fl.length ? 'warn' : ''}" style="${chipStyle(id)}" title="${esc(fl.join(' · '))}">${e?.isCommander ? '⭐ ' : ''}${esc(e?.name || 'עובד שנמחק')}${fl.length ? ' ⚠' : ''}${S.draft.notes?.[sl.key]?.[id] ? `<span class="cnote">· ${esc(S.draft.notes[sl.key][id])}</span>` : ''}${locked ? '' : `<button data-act="noteAsg" data-slot="${sl.key}" data-emp="${esc(id)}" aria-label="הערה" title="הוסף הערה (למשל: עד 15:00)">✎</button><button data-act="unassign" data-slot="${sl.key}" data-emp="${esc(id)}" aria-label="הסר">×</button>`}</span>`;
   }).join('');
   let sel = '';
   if (n < sl.max && !locked){
@@ -817,20 +954,20 @@ function summaryCard(slots, asg){
     const my = slots.filter(sl => (asg[sl.key] || []).includes(e.id));
     const nights = my.filter(sl => NIGHT_CODES.has(sl.code)).length;
     const hrs = my.reduce((h, s) => h + s.hours, 0);
-    const ab = absenceOf(e.id);
-    return `<tr><td>${e.isCommander ? '⭐ ' : ''}${esc(e.name)}${ab ? `<div class="small" style="color:var(--cmd)">🏖 ${esc(absText(ab))}</div>` : ''}</td><td>${my.length}</td><td>${nights}</td><td>${hrs}</td><td>${S.availability[e.id] ? '✓' : '<span class="muted">—</span>'}</td></tr>`;
+    const ab = offText(e.id);
+    return `<tr><td><span class="dot" style="background:${empColor(e.id)}"></span>${e.isCommander ? '⭐ ' : ''}${esc(e.name)}${ab ? `<div class="small" style="color:var(--cmd)">🏖 ${esc(ab)}</div>` : ''}</td><td>${my.length}${agafOf(e.id).length ? ` <span class="small muted">+${agafOf(e.id).length} אגף</span>` : ''}</td><td>${nights}</td><td>${hrs}</td><td>${S.availability[e.id] ? '✓' : '<span class="muted">—</span>'}</td></tr>`;
   }).join('');
   return `<div class="card"><h2>סיכום לפי עובד</h2><table class="t"><thead><tr><th>עובד</th><th>משמרות</th><th>לילות</th><th>שעות</th><th>הגיש אילוצים</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 // ----- מנהל: אילוצים -----
 function absenceEditor(e){
-  const a = absenceOf(e.id) || {}, days = a.days || [], dis = isLocked() ? 'disabled' : '';
-  return `<div class="absbox"><div class="row"><b>🏖 חופש / היעדרות בשבוע הזה</b><span class="spacer"></span>
+  const a = absenceOf(e.id) || {}, days = a.days || [], dis = isLocked() ? 'disabled' : '', vd = vacDays(e.id), pd = vacDays(e.id, S.weekId, 'pending');
+  return `<div class="absbox">${vd.length ? `<div class="small" style="color:var(--ok);font-weight:700;margin-bottom:6px">✓ חופשה מאושרת ביומן: ${daysText(vd)} (חסום לשיבוץ)</div>` : ''}${pd.length ? `<div class="small" style="color:var(--warn);font-weight:700;margin-bottom:6px">⏳ בקשת חופשה ממתינה לאישור מנהל: ${daysText(pd)}</div>` : ''}<div class="row"><b>🏖 חופש / היעדרות בשבוע הזה</b><span class="spacer"></span>
       <button class="btn sm" data-act="absAll" data-emp="${esc(e.id)}" ${dis}>לא עובד כל השבוע</button>
       ${absenceOf(e.id) ? `<button class="btn sm danger" data-act="absClear" data-emp="${esc(e.id)}" ${dis}>נקה</button>` : ''}</div>
     <div class="small muted" style="margin:6px 0 4px">ימי חופש (כל המשמרות שמתחילות ביום הזה חסומות):</div>
-    <div class="row">${DAY_SHORT.map((d, i) => `<button class="daychip ${days.includes(i) ? 'on' : ''}" data-act="absDay" data-emp="${esc(e.id)}" data-day="${i}" ${dis} aria-label="${DAYS[i]}">${d}</button>`).join('')}</div>
+    <div class="row">${DAY_SHORT.map((d, i) => `<button class="daychip ${days.includes(i) ? 'on' : ''} ${vd.includes(i) ? 'vac' : ''}" data-act="absDay" data-emp="${esc(e.id)}" data-day="${i}" ${vd.includes(i) ? 'disabled title="חופשה מאושרת"' : dis} aria-label="${DAYS[i]}">${d}</button>`).join('')}</div>
     <div class="grid2" style="margin-top:8px">
       <label class="f" style="margin:0"><span>מקסימום משמרות השבוע</span><input type="number" min="0" max="14" id="abs-max-${esc(e.id)}" data-change="absMax" data-emp="${esc(e.id)}" value="${a.maxShifts ?? ''}" placeholder="רגיל (${S.settings.maxShifts})" ${dis}></label>
       <label class="f" style="margin:0"><span>הערה</span><input type="text" id="abs-note-${esc(e.id)}" data-change="absNote" data-emp="${esc(e.id)}" value="${esc(a.note || '')}" placeholder="למשל: חופשה מאושרת" ${dis}></label>
@@ -853,7 +990,7 @@ function adminAvailView(){
   for (const e of emps){
     const a = S.availability[e.id], m = a?.marks || {};
     const no = BASE_SLOTS.filter(s => m[s.key] === 'no'), pref = BASE_SLOTS.filter(s => m[s.key] === 'pref');
-    h += `<div class="card"><div class="row"><h3>${e.isCommander ? '⭐ ' : ''}${esc(e.name)}</h3><span class="spacer"></span>
+    h += `<div class="card"><div class="row"><h3><span class="dot" style="background:${empColor(e.id)}"></span>${e.isCommander ? '⭐ ' : ''}${esc(e.name)}</h3><span class="spacer"></span>
       ${a ? `<span class="pill approved">הוגש ${fmtDT(a.updatedAt)}</span>` : '<span class="pill pending">לא הוגש</span>'}</div>
       ${a ? `<div class="small" style="margin-top:8px">
         ${(() => { const bc = blockCheck(m); return !bc.weekOk || !bc.weekendOk ? `<div style="color:var(--warn);font-weight:700">▲ חריגה ממכסת החסימות${!bc.weekOk ? ' בראשון–שישי' : ''}${!bc.weekendOk ? ' בסוף השבוע' : ''}</div>` : ''; })()}
@@ -873,13 +1010,15 @@ function swapDesc(sw){
   return `<b>${f}</b> ← <b>${t}</b><div class="small">${t} לוקח את: ${esc(slotLabel(sw.weekId, sw.fromSlot))}</div>`;
 }
 function swapItem(sw, admin){
-  const st = { pending:'ממתין לאישור', approved:'אושר', rejected:'נדחה' }[sw.status] || sw.status;
+  const toName = empById(sw.toEmp)?.name || 'העובד', me = S.me?.id;
+  const st = { offered:`ממתין לאישור של ${toName}`, pending:'ממתין לאישור מנהל', approved:'אושר ✓', rejected:'נדחה ע"י מנהל', declined:`${toName} לא אישר` }[sw.status] || sw.status;
   return `<div class="myshift" style="align-items:flex-start"><div style="flex:1">${swapDesc(sw)}
       ${sw.note ? `<div class="small" style="margin-top:4px">💬 ${esc(sw.note)}</div>` : ''}
       <div class="small muted" style="margin-top:4px">נשלח ${fmtDT(sw.createdAt)}</div></div>
     <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end"><span class="pill ${esc(sw.status)}">${st}</span>
-      ${admin && sw.status === 'pending' ? `<button class="btn sm ok" data-act="approve" data-id="${esc(sw.id)}">אשר</button><button class="btn sm danger" data-act="reject" data-id="${esc(sw.id)}">דחה</button>` : ''}
-      ${!admin && sw.status === 'pending' && sw.fromEmp === S.me?.id ? `<button class="btn sm danger" data-act="cancelSwap" data-id="${esc(sw.id)}">בטל</button>` : ''}
+      ${admin && S.isAdmin && sw.status === 'pending' ? `<button class="btn sm ok" data-act="approve" data-id="${esc(sw.id)}">אשר</button><button class="btn sm danger" data-act="reject" data-id="${esc(sw.id)}">דחה</button>` : ''}
+      ${!admin && sw.status === 'offered' && sw.toEmp === me ? `<button class="btn sm ok" data-act="acceptSwap" data-id="${esc(sw.id)}">אני מאשר</button><button class="btn sm danger" data-act="declineSwap" data-id="${esc(sw.id)}">לא מתאים לי</button>` : ''}
+      ${!admin && ['offered','pending'].includes(sw.status) && sw.fromEmp === me ? `<button class="btn sm danger" data-act="cancelSwap" data-id="${esc(sw.id)}">בטל</button>` : ''}
     </div></div>`;
 }
 function adminSwapsView(){
@@ -907,7 +1046,7 @@ function settingsView(){
   h += `<div class="card"><div class="row" style="margin-bottom:6px"><h2 style="margin:0">עובדים</h2><span class="spacer"></span><button class="btn sm" data-act="addEmp">+ הוסף עובד</button></div>`;
   if (!S.employees.length) h += `<div class="empty">אין עובדים עדיין<br><br><button class="btn primary" data-act="seed">טען 7 עובדים: דין, דור, כאשי, אורן, מארק, צחי, עמית</button></div>`;
   else h += S.employees.map(e => `<div class="emp-row">
-      <input type="text" id="emp-${esc(e.id)}-name" value="${esc(e.name)}" data-change="empField" data-id="${esc(e.id)}" data-key="name" placeholder="שם">
+      <div class="namecell"><input type="color" id="emp-${esc(e.id)}-color" value="${empColor(e.id)}" data-change="empField" data-id="${esc(e.id)}" data-key="color" aria-label="צבע"><input type="text" id="emp-${esc(e.id)}-name" value="${esc(e.name)}" data-change="empField" data-id="${esc(e.id)}" data-key="name" placeholder="שם"></div>
       <input class="email" type="email" id="emp-${esc(e.id)}-email" dir="ltr" value="${esc(e.email || '')}" data-change="empField" data-id="${esc(e.id)}" data-key="email" placeholder="email@gmail.com">
       <label class="chk"><input type="checkbox" ${e.isCommander ? 'checked' : ''} data-change="empField" data-id="${esc(e.id)}" data-key="isCommander"> מפקד</label>
       <label class="chk"><input type="checkbox" ${e.isScheduler ? 'checked' : ''} data-change="empField" data-id="${esc(e.id)}" data-key="isScheduler"> משבץ</label>
@@ -924,32 +1063,62 @@ function settingsView(){
 }
 
 // ----- עובד: הסידור -----
+let seenIds = new Set();
+try { seenIds = new Set(JSON.parse(localStorage.getItem('shibutz-seen') || '[]')); } catch(e){}
+function myUpdates(){
+  if (!S.me) return [];
+  const me = S.me.id, since = Date.now() - 14*864e5, out = [];
+  const sw = [...S.swapsFrom, ...S.swapsTo.filter(x => !S.swapsFrom.some(y => y.id === x.id))];
+  for (const x of sw){
+    if ((x.decidedAt || x.respondedAt || 0) < since) continue;
+    const other = empById(x.fromEmp === me ? x.toEmp : x.fromEmp)?.name || 'העובד', what = slotLabel(x.weekId, x.fromSlot);
+    if (x.status === 'approved') out.push({ id:x.id + ':a', ok:true, text:`ההחלפה עם ${other} אושרה ע"י מנהל, והסידור עודכן (${what})` });
+    else if (x.status === 'rejected') out.push({ id:x.id + ':r', ok:false, text:`ההחלפה עם ${other} נדחתה ע"י מנהל (${what})` });
+    else if (x.status === 'declined' && x.fromEmp === me) out.push({ id:x.id + ':d', ok:false, text:`${other} לא אישר את ההחלפה (${what})` });
+    else if (x.status === 'pending' && x.fromEmp === me) out.push({ id:x.id + ':p', ok:true, text:`${other} אישר את ההחלפה. עכשיו ממתין לאישור מנהל (${what})` });
+  }
+  for (const v of S.vacations){
+    if (v.empId !== me || (v.decidedAt || 0) < since) continue;
+    if (v.status === 'approved') out.push({ id:v.id + ':a', ok:true, text:`החופשה שלך אושרה: ${vacRange(v)}` });
+    else if (v.status === 'rejected') out.push({ id:v.id + ':r', ok:false, text:`בקשת החופשה נדחתה: ${vacRange(v)}${v.decisionNote ? ' · ' + v.decisionNote : ''}` });
+  }
+  return out.filter(u => !seenIds.has(u.id));
+}
+function updatesCard(){
+  const ups = myUpdates();
+  if (!ups.length) return '';
+  return `<div class="card" style="border:2px solid var(--brand)"><div class="row"><h2 style="margin:0">🔔 עדכונים (${ups.length})</h2><span class="spacer"></span><button class="btn sm" data-act="seenUpdates">הבנתי</button></div>
+    ${ups.map(u => `<div class="it" style="padding:6px 0;color:${u.ok ? 'var(--ok)' : 'var(--bad)'}">${u.ok ? '✓' : '✗'} ${esc(u.text)}</div>`).join('')}</div>`;
+}
 function empScheduleView(){
-  let h = weekNav(S.weekId, 'week');
+  let h = updatesCard() + weekNav(S.weekId, 'week');
   if (S.published === undefined) return h + loadingCard();
   if (S.published === null) return h + `<div class="card empty">הסידור לשבוע הזה עדיין לא פורסם</div>`;
   const pub = S.published, slots = getSlots(pub.satMode), asg = pub.assignments || {}, me = S.me.id;
   const mine = slots.filter(sl => (asg[sl.key] || []).includes(me));
   h += `<div class="card"><h2>המשמרות שלי (${mine.length})</h2>`;
-  if (!mine.length) h += '<div class="muted">אין לך משמרות בשבוע הזה</div>';
+  if (!mine.length && !(pub.agaf || []).some(g => g.empId === me)) h += '<div class="muted">אין לך משמרות בשבוע הזה</div>';
   for (const sl of mine){
     const others = (asg[sl.key] || []).filter(id => id !== me).map(id => empById(id)?.name).filter(Boolean);
-    const pend = S.swaps.find(sw => sw.status === 'pending' && sw.fromEmp === me && sw.fromSlot === sl.key);
+    const pend = S.swaps.find(sw => ['offered','pending'].includes(sw.status) && sw.fromEmp === me && sw.fromSlot === sl.key);
+    const myNote = pub.notes?.[sl.key]?.[me];
     h += `<div class="myshift"><div class="datebox">${DAYS[sl.day]}<br>${dm(addDays(S.weekId, sl.day))}</div>
-      <div style="flex:1"><b>${sl.name}</b> <span class="time" dir="ltr">${sl.start}–${sl.end}</span>${others.length ? `<div class="small muted">עם: ${esc(others.join(', '))}</div>` : ''}</div>
+      <div style="flex:1"><b>${sl.name}</b> <span class="time" dir="ltr">${sl.start}–${sl.end}</span>${myNote ? `<div class="small" style="color:var(--warn);font-weight:700">📝 ${esc(myNote)}</div>` : ''}${others.length ? `<div class="small muted">עם: ${esc(others.join(', '))}</div>` : ''}</div>
       ${pend ? '<span class="pill pending">בקשה ממתינה</span>' : `<button class="btn sm" data-act="openSwap" data-slot="${sl.key}">החלפה</button>`}</div>`;
     if (S.ui.swapForm === sl.key) h += swapFormView(sl, slots, asg);
   }
+  const myAgaf = (pub.agaf || []).filter(g => g.empId === me).sort((a, b) => a.day - b.day);
+  for (const g of myAgaf) h += `<div class="myshift"><div class="datebox">${DAYS[g.day]}<br>${dm(addDays(S.weekId, g.day))}</div><div style="flex:1"><b>🏢 משמרת אגף</b> <span class="time" dir="ltr">${g.start}–${g.end}</span>${g.note ? `<div class="small muted">${esc(g.note)}</div>` : ''}</div></div>`;
   h += `</div>`;
   h += `<div class="small muted" style="margin:0 4px 10px">עודכן לאחרונה: ${fmtDT(pub.updatedAt || pub.publishedAt)}</div>`;
   h += '<div class="days">';
   for (let d = 0; d < 7; d++){
     h += `<div class="card day"><div class="day-h"><span>${DAYS[d]}</span><span class="muted small">${dm(addDays(S.weekId, d))}</span></div>
-      ${slots.filter(s => s.day === d).map(sl => {
+      ${slots.filter(s => s.day === d && (!s.sat || (asg[s.key] || []).length)).map(sl => {
         const ids = asg[sl.key] || [];
         return `<div class="slot"><div class="slot-h"><span class="slot-name">${sl.name}</span><span class="time" dir="ltr">${sl.start}–${sl.end}</span></div>
-          <div class="chips">${ids.length ? ids.map(id => { const e = empById(id); return `<span class="chip ${id === me ? 'me' : e?.isCommander ? 'cmd' : ''}">${e?.isCommander ? '⭐ ' : ''}${esc(e?.name || '?')}</span>`; }).join('') : '<span class="muted small">—</span>'}</div></div>`;
-      }).join('')}</div>`;
+          <div class="chips">${ids.length ? ids.map(id => { const e = empById(id); return `<span class="chip ${id === me ? 'me' : ''}" style="${chipStyle(id, id === me)}">${e?.isCommander ? '⭐ ' : ''}${esc(e?.name || '?')}${pub.notes?.[sl.key]?.[id] ? `<span class="cnote">· ${esc(pub.notes[sl.key][id])}</span>` : ''}</span>`; }).join('') : '<span class="muted small">—</span>'}</div></div>`;
+      }).join('')}${(() => { const g = (pub.agaf || []).filter(x => x.day === d); return g.length ? `<div class="slot"><div class="slot-h"><span class="slot-name">🏢 משמרת אגף</span></div><div class="chips">${g.map(x => agafChip(x, false)).join('')}</div></div>` : ''; })()}</div>`;
   }
   return h + '</div>';
 }
@@ -963,9 +1132,60 @@ function swapFormView(sl, slots, asg){
     const theirs = to ? slots.filter(s => (asg[s.key] || []).includes(to) && !(asg[s.key] || []).includes(me)) : [];
     h += `<label class="f"><span>איזו משמרת שלו אני לוקח?</span><select id="swap-slot" data-change="swapToSlot"><option value="">${to ? (theirs.length ? 'בחר משמרת' : 'אין לו משמרות בשבוע הזה') : 'קודם בחר עובד'}</option>${theirs.map(s => `<option value="${s.key}" ${S.ui.swapToSlot === s.key ? 'selected' : ''}>${esc(slotLabel(S.weekId, s.key))}</option>`).join('')}</select></label>`;
   }
-  h += `<label class="f"><span>הערה למנהל (לא חובה)</span><input type="text" id="swap-note" data-bind="swapNote" value="${esc(S.ui.swapNote || '')}"></label>
-    <div class="row"><button class="btn primary" data-act="sendSwap" data-slot="${sl.key}">שלח לאישור מנהל</button><button class="btn" data-act="closeSwap">ביטול</button></div>
-    <p class="small muted" style="margin-bottom:0">כדאי לתאם עם העובד לפני השליחה. ההחלפה תיכנס לסידור רק אחרי שהמנהל יאשר.</p></div>`;
+  h += `<label class="f"><span>הערה (לא חובה)</span><input type="text" id="swap-note" data-bind="swapNote" value="${esc(S.ui.swapNote || '')}"></label>
+    <div class="row"><button class="btn primary" data-act="sendSwap" data-slot="${sl.key}">שלח בקשה</button><button class="btn" data-act="closeSwap">ביטול</button></div>
+    <p class="small muted" style="margin-bottom:0">שלב 1: העובד השני מאשר אצלו בלשונית "החלפות". שלב 2: מנהל מאשר. רק אז הסידור מתעדכן.</p></div>`;
+  return h;
+}
+
+// ----- יומן חופשות -----
+function calMonth(){ return S.ui.calMonth || todayYmd().slice(0, 7); }
+function calGrid(cellFn){
+  const [y, m] = calMonth().split('-').map(Number), first = new Date(y, m - 1, 1), n = new Date(y, m, 0).getDate();
+  let h = `<div class="weeknav"><button data-act="calMonth" data-d="-1" aria-label="חודש קודם">›</button><div class="lbl">${MONTHS[m - 1]} ${y}</div><button data-act="calMonth" data-d="1" aria-label="חודש הבא">‹</button></div>
+    <div class="cal">${DAY_SHORT.map(d => `<div class="hd">${d}</div>`).join('')}${'<div></div>'.repeat(first.getDay())}`;
+  for (let d = 1; d <= n; d++) h += cellFn(`${y}-${pad(m)}-${pad(d)}`, d);
+  return h + '</div>';
+}
+const vacPill = v => `<span class="pill ${v.status}">${{ pending:'ממתין לאישור מנהל', approved:'אושר ✓', rejected:'נדחה' }[v.status] || v.status}</span>`;
+function empVacView(){
+  const me = S.me.id, mine = S.vacations.filter(v => v.empId === me), today = todayYmd(), f = S.ui.vacFrom, t = S.ui.vacTo || f;
+  let h = `<div class="card"><h2>🏖 בקשת חופשה</h2><div class="small muted" style="margin-bottom:10px">לחץ על יום ההתחלה ואז על יום הסיום (ליום אחד: לחץ עליו פעם אחת). הבקשה עוברת לאישור מנהל, ואחרי האישור לא ישבצו אותך בימים האלה.</div>`;
+  h += calGrid((date, d) => {
+    const v = mine.find(x => x.status !== 'rejected' && vacCovers(x, date));
+    const cls = [date < today ? 'past' : '', date === today ? 'today' : '', f && date >= f && date <= t ? 'sel' : '', v ? (v.status === 'approved' ? 'appr' : 'pend') : ''].join(' ');
+    return `<button class="cell ${cls}" data-act="vacPick" data-date="${date}" ${date < today || v ? 'disabled' : ''}>${d}</button>`;
+  });
+  h += `<div class="legend" style="margin-top:10px"><span><span class="dot" style="background:var(--ok)"></span>מאושר</span><span><span class="dot" style="background:var(--warn)"></span>ממתין</span><span><span class="dot" style="background:var(--brand)"></span>הבחירה שלך</span></div></div>`;
+  if (f) h += `<div class="card" style="border:2px solid var(--brand)"><b>${f === t ? dmy(f) : dmy(f) + ' – ' + dmy(t)}</b> · ${vacLen({ from:f, to:t })} ימים
+      <label class="f" style="margin-top:10px"><span>הערה למנהל (לא חובה)</span><input type="text" id="vac-note" data-bind="vacNote" value="${esc(S.ui.vacNote || '')}"></label>
+      <div class="row"><button class="btn primary" data-act="vacSend">שלח בקשה לאישור</button><button class="btn" data-act="vacClear">ביטול</button></div></div>`;
+  const list = [...mine].sort((a, b) => b.from.localeCompare(a.from));
+  h += `<div class="card"><h2>הבקשות שלי</h2>${list.length ? list.map(v => `<div class="myshift" style="align-items:flex-start"><div style="flex:1"><b>${vacRange(v)}</b> <span class="small muted">· ${vacLen(v)} ימים</span>
+      ${v.note ? `<div class="small">💬 ${esc(v.note)}</div>` : ''}${v.decisionNote ? `<div class="small" style="color:var(--bad)">מנהל: ${esc(v.decisionNote)}</div>` : ''}${v.decidedBy ? `<div class="small muted">${v.status === 'approved' ? 'אושר' : 'טופל'} ע"י ${esc(v.decidedBy)} ${fmtDT(v.decidedAt)}</div>` : ''}</div>
+      <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">${vacPill(v)}${v.status === 'pending' ? `<button class="btn sm danger" data-act="vacCancel" data-id="${esc(v.id)}">בטל</button>` : ''}</div></div>`).join('') : '<div class="empty">עוד לא ביקשת חופשה</div>'}</div>`;
+  return h;
+}
+function adminVacView(){
+  const pend = S.vacations.filter(v => v.status === 'pending').sort((a, b) => a.from.localeCompare(b.from));
+  const nm = v => `<span class="dot" style="background:${empColor(v.empId)}"></span><b>${esc(empById(v.empId)?.name || 'עובד שנמחק')}</b>`;
+  let h = `<div class="card" ${pend.length ? 'style="border:2px solid var(--warn)"' : ''}><h2>בקשות חופשה ממתינות (${pend.length})</h2>
+    ${pend.length ? pend.map(v => `<div class="myshift" style="align-items:flex-start"><div style="flex:1">${nm(v)}<div>${vacRange(v)} <span class="small muted">· ${vacLen(v)} ימים</span></div>
+      ${v.note ? `<div class="small">💬 ${esc(v.note)}</div>` : ''}<div class="small muted">נשלח ${fmtDT(v.createdAt)}</div></div>
+      ${S.isAdmin ? `<div style="display:flex;flex-direction:column;gap:6px"><button class="btn sm ok" data-act="vacApprove" data-id="${esc(v.id)}">אשר</button><button class="btn sm danger" data-act="vacReject" data-id="${esc(v.id)}">דחה</button></div>` : vacPill(v)}</div>`).join('') : '<div class="empty">אין בקשות ממתינות</div>'}
+    ${!S.isAdmin ? '<p class="small muted" style="margin-bottom:0">רק מנהל מאשר חופשות. חופשה מאושרת חוסמת את העובד בשיבוץ.</p>' : ''}</div>`;
+  h += `<div class="card"><h2>יומן חופשות</h2>` + calGrid((date, d) => {
+    const vs = S.vacations.filter(v => v.status !== 'rejected' && vacCovers(v, date));
+    return `<div class="cell ${date === todayYmd() ? 'today' : ''}" title="${esc(vs.map(v => empById(v.empId)?.name || '').join(', '))}">${d}<span class="dots">${vs.map(v => `<i class="d ${v.status === 'pending' ? 'ring' : ''}" style="background:${empColor(v.empId)};border-color:${empColor(v.empId)}"></i>`).join('')}</span></div>`;
+  }) + `<div class="legend" style="margin-top:10px">${activeEmps().map(e => `<span><span class="dot" style="background:${empColor(e.id)}"></span>${esc(e.name)}</span>`).join('')}<span>● מאושר</span><span>○ ממתין</span></div></div>`;
+  const [y, m] = calMonth().split('-').map(Number), mFrom = `${y}-${pad(m)}-01`, mTo = `${y}-${pad(m)}-${pad(new Date(y, m, 0).getDate())}`;
+  const inMonth = S.vacations.filter(v => v.status !== 'rejected' && v.from <= mTo && mFrom <= v.to).sort((a, b) => a.from.localeCompare(b.from));
+  h += `<div class="card"><h2>חופשות ב${MONTHS[m - 1]} ${y}</h2>${inMonth.length ? inMonth.map(v => `<div class="myshift"><div style="flex:1">${nm(v)} · ${vacRange(v)} <span class="small muted">(${vacLen(v)} ימים)</span>${v.note ? `<div class="small muted">${esc(v.note)}</div>` : ''}</div>${vacPill(v)}${S.isAdmin ? `<button class="btn sm danger" data-act="vacDelete" data-id="${esc(v.id)}" aria-label="מחק">🗑</button>` : ''}</div>`).join('') : '<div class="empty">אין חופשות בחודש הזה</div>'}</div>`;
+  if (S.isAdmin) h += `<div class="card"><h2>הוספת חופשה לעובד (מאושרת מיד)</h2>
+    <label class="f"><span>עובד</span><select id="va-emp" data-bind="vaEmp"><option value="">בחר עובד</option>${activeEmps().map(e => `<option value="${esc(e.id)}" ${S.ui.vaEmp === e.id ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select></label>
+    <div class="grid2"><label class="f"><span>מתאריך</span><input type="date" id="va-from" data-bind="vaFrom" value="${esc(S.ui.vaFrom || '')}"></label><label class="f"><span>עד תאריך</span><input type="date" id="va-to" data-bind="vaTo" value="${esc(S.ui.vaTo || '')}"></label></div>
+    <label class="f"><span>הערה (לא חובה)</span><input type="text" id="va-note" data-bind="vaNote" value="${esc(S.ui.vaNote || '')}"></label>
+    <button class="btn primary" data-act="vacAdminAdd">הוסף חופשה</button></div>`;
   return h;
 }
 
@@ -984,7 +1204,7 @@ function empAvailView(){
   h += `<div class="card"><div class="small">לחץ על משמרת כדי לשנות את המצב שלה: <b>זמין</b> ← <b style="color:var(--ok)">★ מעדיף</b> ← <b style="color:var(--bad)">✗ לא יכול</b>. השינויים נשמרים אוטומטית.</div>
     ${S.ui.availSaved ? `<div class="small" style="color:var(--ok);margin-top:6px">✓ ${S.ui.availSaved}</div>` : ''}</div><div class="days">`;
   for (let d = 0; d < 7; d++){
-    h += `<div class="card day"><div class="day-h"><span>${DAYS[d]}</span><span class="muted small">${dm(addDays(S.availWeek, d))}</span></div><div style="padding:10px 12px 4px">
+    h += `<div class="card day"><div class="day-h"><span>${DAYS[d]}${vacDays(S.me.id, S.availWeek).includes(d) ? ' <span class="pill approved">🏖 חופשה מאושרת</span>' : ''}</span><span class="muted small">${dm(addDays(S.availWeek, d))}</span></div><div style="padding:10px 12px 4px">
       ${BASE_SLOTS.filter(s => s.day === d).map(sl => { const m = marks[sl.key] || '';
         return `<button class="slotbtn ${m}" data-act="mark" data-slot="${sl.key}"><b>${sl.name}</b><span class="time" dir="ltr">${sl.start}–${sl.end}</span><span class="st">${m === 'pref' ? '★ מעדיף' : m === 'no' ? '✗ לא יכול' : 'זמין'}</span></button>`; }).join('')}
       </div></div>`;
@@ -994,6 +1214,11 @@ function empAvailView(){
 }
 function empSwapsView(){
   const all = [...S.swapsFrom, ...S.swapsTo.filter(x => !S.swapsFrom.some(y => y.id === x.id))].sort(byCreated);
+  const forMe = all.filter(sw => sw.status === 'offered' && sw.toEmp === S.me.id), rest = all.filter(sw => !forMe.includes(sw));
+  return (forMe.length ? `<div class="card" style="border:2px solid var(--warn)"><h2>מחכות לתשובה שלך (${forMe.length})</h2>${forMe.map(sw => swapItem(sw, false)).join('')}
+    <p class="small muted" style="margin-bottom:0">אם תאשר, הבקשה תעבור לאישור מנהל.</p></div>` : '') + restCard(rest);
+}
+function restCard(all){
   return `<div class="card"><h2>הבקשות שלי</h2><p class="small muted">כדי לבקש החלפה, היכנס ללשונית "הסידור" ולחץ "החלפה" ליד המשמרת.</p>
     ${all.length ? all.map(sw => swapItem(sw, false)).join('') : '<div class="empty">אין בקשות</div>'}</div>`;
 }
@@ -1009,31 +1234,32 @@ const A = {
   logout: () => authApi.signOut(),
   retry: () => onUser(S.user),
   // מנהל
-  unassign: d => { if (isLocked()) return; const a = S.draft.assignments; a[d.slot] = (a[d.slot] || []).filter(x => x !== d.emp); if (!a[d.slot].length) delete a[d.slot]; saveDraft(); },
+  unassign: d => { if (isLocked()) return; const a = S.draft.assignments; a[d.slot] = (a[d.slot] || []).filter(x => x !== d.emp); if (!a[d.slot].length) delete a[d.slot]; if (S.draft.notes?.[d.slot]) delete S.draft.notes[d.slot][d.emp]; saveDraft(); },
   satMode: d => {
     if (isLocked()) return;
     const old = S.draft.satMode || '8h'; if (old === d.mode) return;
     const keys = getSlots(old).filter(s => s.day === 6).map(s => s.key);
     if (keys.some(k => (S.draft.assignments[k] || []).length) && !confirm('השיבוצים של שבת יימחקו. להמשיך?')) return;
-    keys.forEach(k => delete S.draft.assignments[k]); S.draft.satMode = d.mode; saveDraft();
+    keys.forEach(k => { delete S.draft.assignments[k]; if (S.draft.notes) delete S.draft.notes[k]; }); S.draft.satMode = d.mode; saveDraft();
   },
   auto: d => {
     if (isLocked()) return;
     if (!activeEmps().length) return toast('אין עובדים פעילים', 'bad');
     const { asg, stuck } = autoSchedule(d.full === '1');
     S.draft.assignments = asg; saveDraft();
-    toast(stuck.length ? `${stuck.length} משמרות לא אוישו עד המינימום. פרטים ב"בדיקות"` : 'השיבוץ האוטומטי הושלם. אפשר לערוך ידנית', stuck.length ? 'bad' : 'ok');
+    const bad = stuck.length || satGaps(curSlots(), asg).length;
+    toast(bad ? 'לא הצלחתי לאייש את כל המשמרות. לחץ "הצג פרטים"' : 'השיבוץ האוטומטי הושלם. אפשר לערוך ידנית', bad ? 'bad' : 'ok');
   },
-  clear: () => { if (isLocked()) return; if (!confirm('לנקות את כל השיבוצים של השבוע?')) return; S.draft.assignments = {}; saveDraft(); },
+  clear: () => { if (isLocked()) return; if (!confirm('לנקות את כל השיבוצים וההערות של השבוע? (חופשים ומשמרות אגף נשארים)')) return; S.draft.assignments = {}; S.draft.notes = {}; saveDraft(); },
   publish: async () => {
     if (!S.isAdmin) return;
     const slots = curSlots(), iss = computeIssues(slots, S.draft.assignments);
-    if (iss.errors.length && !confirm(`יש ${iss.errors.length} משמרות מתחת למינימום. לפרסם בכל זאת?`)) return;
+    if (iss.errors.length && !confirm(`יש ${iss.errors.length} חוסרים באיוש. לפרסם בכל זאת?`)) return;
     try {
       S.draft.updatedAt = Date.now();
       if (S.draft.review?.status === 'pending') S.draft.review = { ...S.draft.review, status:'approved', note:'', decidedBy:S.me?.name || S.email, decidedAt:Date.now() };
       await api.set('weeks/'+S.weekId, S.draft);
-      await api.set('published/'+S.weekId, { assignments:cleanAsg(S.draft.assignments, slots), satMode:S.draft.satMode || '8h', publishedAt:Date.now(), publishedBy:S.email });
+      await api.set('published/'+S.weekId, { ...pubPayload(S.draft), publishedAt:Date.now(), publishedBy:S.email });
       toast('הסידור פורסם לעובדים ✓', 'ok');
     } catch(e){ toast(errMsg(e), 'bad'); }
   },
@@ -1044,7 +1270,7 @@ const A = {
   submitReview: async () => {
     if (S.isAdmin || isLocked()) return;
     const iss = computeIssues(curSlots(), S.draft.assignments);
-    if (iss.errors.length && !confirm(`יש ${iss.errors.length} משמרות מתחת למינימום. לשלוח בכל זאת?`)) return;
+    if (iss.errors.length && !confirm(`יש ${iss.errors.length} חוסרים באיוש. לשלוח בכל זאת?`)) return;
     const note = prompt('הערה למנהלים (לא חובה):', '');
     if (note === null) return;
     S.draft.review = { status:'pending', submittedBy:S.me?.name || S.email, submittedAt:Date.now(), submitNote:note.trim() };
@@ -1076,11 +1302,32 @@ const A = {
     if (!confirm(`להסיר את ${d.email} מרשימת המנהלים?`)) return;
     try { await api.set('config/roles', { admins:S.roles.admins.filter(x => x !== d.email) }, true); } catch(e){ toast(errMsg(e), 'bad'); }
   },
+  noteAsg: d => {
+    if (isLocked()) return;
+    const name = empById(d.emp)?.name || '', sl = slotByKey(d.slot), cur = S.draft.notes?.[d.slot]?.[d.emp] || '';
+    const v = prompt(`הערה ל${name} – ${sl ? slotShort(sl) : ''}\n(למשל: עד 15:00). השאר ריק כדי למחוק:`, cur);
+    if (v === null) return;
+    const notes = S.draft.notes ||= {};
+    if (v.trim()) (notes[d.slot] ||= {})[d.emp] = v.trim().slice(0, 60);
+    else if (notes[d.slot]) { delete notes[d.slot][d.emp]; if (!Object.keys(notes[d.slot]).length) delete notes[d.slot]; }
+    saveDraft();
+  },
+  agafOpen: d => { Object.assign(S.ui, { agafDay:Number(d.day), agafEmp:'', agafStart:'07:00', agafEnd:'19:00', agafNote:'' }); render(); },
+  agafClose: () => { S.ui.agafDay = null; render(); },
+  agafAdd: d => {
+    if (isLocked()) return;
+    const emp = S.ui.agafEmp, st = S.ui.agafStart || '07:00', en = S.ui.agafEnd || '19:00';
+    if (!emp) return toast('בחר עובד', 'bad');
+    if (!/^\d\d:\d\d$/.test(st) || !/^\d\d:\d\d$/.test(en)) return toast('שעות לא תקינות', 'bad');
+    (S.draft.agaf ||= []).push({ id:'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), empId:emp, day:Number(d.day), start:st, end:en, note:(S.ui.agafNote || '').trim().slice(0, 60) });
+    S.ui.agafDay = null; saveDraft();
+  },
+  agafDel: d => { if (isLocked()) return; S.draft.agaf = (S.draft.agaf || []).filter(g => g.id !== d.id); saveDraft(); },
   absDay: d => setAbsence(d.emp, a => { const n = Number(d.day); a.days = a.days.includes(n) ? a.days.filter(x => x !== n) : [...a.days, n]; return a; }),
   absAll: d => setAbsence(d.emp, a => { a.days = [0,1,2,3,4,5,6]; return a; }),
   absClear: d => { if (confirm(`לנקות את החופש של ${empById(d.emp)?.name} בשבוע הזה?`)) setAbsence(d.emp, () => ({ days:[] })); },
   approve: d => approveSwap(d.id),
-  reject: async d => { try { await api.set('swaps/'+d.id, { status:'rejected', decidedAt:Date.now() }, true); toast('הבקשה נדחתה'); } catch(e){ toast(errMsg(e), 'bad'); } },
+  reject: async d => { try { await api.set('swaps/'+d.id, { status:'rejected', decidedAt:Date.now(), decidedBy:S.me?.name || S.email }, true); toast('הבקשה נדחתה'); } catch(e){ toast(errMsg(e), 'bad'); } },
   addEmp: async () => { try { await api.set('employees/'+api.newId('employees'), { name:'עובד חדש', email:'', isCommander:false, active:true }); } catch(e){ toast(errMsg(e), 'bad'); } },
   delEmp: async d => {
     const e = empById(d.id);
@@ -1115,10 +1362,62 @@ const A = {
     const to = S.ui.swapTo, type = S.ui.swapType || 'give';
     if (!to) return toast('בחר עובד', 'bad');
     if (type === 'swap' && !S.ui.swapToSlot) return toast('בחר את המשמרת שלו', 'bad');
-    const data = { weekId:S.weekId, fromEmp:S.me.id, fromSlot:d.slot, toEmp:to, toSlot: type === 'swap' ? S.ui.swapToSlot : '', note:(S.ui.swapNote || '').trim(), status:'pending', createdAt:Date.now() };
-    try { await api.set('swaps/'+api.newId('swaps'), data); S.ui.swapForm = null; toast('הבקשה נשלחה למנהל', 'ok'); render(); }
+    const data = { weekId:S.weekId, fromEmp:S.me.id, fromSlot:d.slot, toEmp:to, toSlot: type === 'swap' ? S.ui.swapToSlot : '', note:(S.ui.swapNote || '').trim(), status:'offered', createdAt:Date.now() };
+    try { await api.set('swaps/'+api.newId('swaps'), data); S.ui.swapForm = null; toast(`הבקשה נשלחה ל${empById(to)?.name || 'עובד'} לאישור`, 'ok'); render(); }
     catch(e){ toast(errMsg(e), 'bad'); }
   },
+  seenUpdates: () => { myUpdates().forEach(u => seenIds.add(u.id)); try { localStorage.setItem('shibutz-seen', JSON.stringify([...seenIds].slice(-300))); } catch(e){} render(); },
+  calMonth: d => { const [y, m] = calMonth().split('-').map(Number), x = new Date(y, m - 1 + Number(d.d), 1); S.ui.calMonth = `${x.getFullYear()}-${pad(x.getMonth() + 1)}`; render(); },
+  vacPick: d => {
+    const date = d.date, f = S.ui.vacFrom, t = S.ui.vacTo;
+    if (!f || t || date < f) { S.ui.vacFrom = date; S.ui.vacTo = ''; }
+    else if (date === f) { S.ui.vacFrom = ''; S.ui.vacTo = ''; }
+    else S.ui.vacTo = date;
+    render();
+  },
+  vacClear: () => { S.ui.vacFrom = ''; S.ui.vacTo = ''; S.ui.vacNote = ''; render(); },
+  vacSend: async () => {
+    const from = S.ui.vacFrom, to = S.ui.vacTo || from, me = S.me.id;
+    if (!from) return;
+    if (from < todayYmd()) return toast('אי אפשר לבקש חופשה בתאריך שעבר', 'bad');
+    if (vacLen({ from, to }) > 60) return toast('אפשר לבקש עד 60 ימים בבקשה אחת', 'bad');
+    if (S.vacations.some(v => v.empId === me && v.status !== 'rejected' && v.from <= to && from <= v.to)) return toast('כבר יש לך בקשה או חופשה בתאריכים האלה', 'bad');
+    const data = { empId:me, email:S.email, from, to, note:(S.ui.vacNote || '').trim().slice(0, 200), status:'pending', createdAt:Date.now() };
+    try { await api.set('vacations/' + api.newId('vacations'), data); S.ui.vacFrom = ''; S.ui.vacTo = ''; S.ui.vacNote = ''; toast('הבקשה נשלחה לאישור מנהל', 'ok'); render(); }
+    catch(e){ toast(errMsg(e), 'bad'); }
+  },
+  vacCancel: async d => { if (!confirm('לבטל את בקשת החופשה?')) return; try { await api.del('vacations/' + d.id); } catch(e){ toast(errMsg(e), 'bad'); } },
+  vacApprove: async d => {
+    if (!S.isAdmin) return;
+    try { await api.set('vacations/' + d.id, { status:'approved', decidedBy:S.me?.name || S.email, decidedAt:Date.now(), decisionNote:'' }, true); toast('החופשה אושרה. העובד חסום לשיבוץ בימים האלה', 'ok'); }
+    catch(e){ toast(errMsg(e), 'bad'); }
+  },
+  vacReject: async d => {
+    if (!S.isAdmin) return;
+    const note = prompt('סיבה לדחייה (העובד יראה אותה, לא חובה):', '');
+    if (note === null) return;
+    try { await api.set('vacations/' + d.id, { status:'rejected', decidedBy:S.me?.name || S.email, decidedAt:Date.now(), decisionNote:note.trim().slice(0, 200) }, true); toast('הבקשה נדחתה'); }
+    catch(e){ toast(errMsg(e), 'bad'); }
+  },
+  vacDelete: async d => {
+    if (!S.isAdmin) return;
+    const v = S.vacations.find(x => x.id === d.id);
+    if (!v || !confirm(`למחוק את החופשה של ${empById(v.empId)?.name || ''} (${vacRange(v)})? העובד יחזור להיות זמין לשיבוץ.`)) return;
+    try { await api.del('vacations/' + d.id); } catch(e){ toast(errMsg(e), 'bad'); }
+  },
+  vacAdminAdd: async () => {
+    if (!S.isAdmin) return;
+    const emp = S.ui.vaEmp, from = S.ui.vaFrom, to = S.ui.vaTo || S.ui.vaFrom, ok = x => /^\d{4}-\d\d-\d\d$/.test(x || '');
+    if (!emp) return toast('בחר עובד', 'bad');
+    if (!ok(from) || !ok(to)) return toast('בחר תאריכים', 'bad');
+    if (to < from) return toast('תאריך הסיום לפני תאריך ההתחלה', 'bad');
+    if (S.vacations.some(v => v.empId === emp && v.status !== 'rejected' && v.from <= to && from <= v.to)) return toast('לעובד כבר יש חופשה או בקשה בתאריכים האלה', 'bad');
+    const data = { empId:emp, email:(empById(emp)?.email || '').toLowerCase(), from, to, note:(S.ui.vaNote || '').trim().slice(0, 200), status:'approved', createdAt:Date.now(), decidedBy:S.me?.name || S.email, decidedAt:Date.now() };
+    try { await api.set('vacations/' + api.newId('vacations'), data); Object.assign(S.ui, { vaEmp:'', vaFrom:'', vaTo:'', vaNote:'' }); toast('החופשה נוספה', 'ok'); render(); }
+    catch(e){ toast(errMsg(e), 'bad'); }
+  },
+  acceptSwap: async d => { try { await api.set('swaps/'+d.id, { status:'pending', respondedAt:Date.now() }, true); toast('אישרת. הבקשה עברה לאישור מנהל', 'ok'); } catch(e){ toast(errMsg(e), 'bad'); } },
+  declineSwap: async d => { if (!confirm('לסרב להחלפה?')) return; try { await api.set('swaps/'+d.id, { status:'declined', respondedAt:Date.now() }, true); toast('סירבת להחלפה'); } catch(e){ toast(errMsg(e), 'bad'); } },
   cancelSwap: async d => { if (!confirm('לבטל את הבקשה?')) return; try { await api.del('swaps/'+d.id); } catch(e){ toast(errMsg(e), 'bad'); } },
   // התחברות
   login: async () => {
