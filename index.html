@@ -79,6 +79,7 @@ label.f{display:block;margin-bottom:10px} label.f>span{display:block;font-size:1
 .cal .cell.sel{background:var(--brand);border-color:var(--brand);color:#fff}
 .cal .dots{display:flex;gap:2px;flex-wrap:wrap;justify-content:center;max-width:100%}
 .cal .d{width:8px;height:8px;border-radius:50%;display:block;box-sizing:border-box} .cal .d.ring{background:transparent !important;border:2px solid}
+.paytotal{margin-top:6px;padding:12px;border-radius:12px;background:var(--ok-soft);color:var(--ok);font-size:17px;text-align:center}
 .cnote{font-weight:500;font-size:13px}
 .slot.agaf{background:#fafbfd}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-inline-end:6px;vertical-align:middle}
@@ -329,7 +330,7 @@ const S = {
   draft:undefined, published:undefined, prevShifts:{}, availability:{}, myAvail:undefined,
   swaps:[], pendingSwaps:[], swapsFrom:[], swapsTo:[], lastAccess:'',
   roles:{ admins:[], schedulers:[] }, rolesLoaded:false, isScheduler:false, roleSig:'', pendingWeeks:[],
-  vacations:[],
+  vacations:[], log:[], pay:null,
   ui:{}
 };
 let globalUnsubs = [], meUnsubs = [], weekUnsubs = [], roleUnsubs = [];
@@ -355,7 +356,7 @@ async function onUser(user){
   globalUnsubs = unsubAll(globalUnsubs); meUnsubs = unsubAll(meUnsubs); weekUnsubs = unsubAll(weekUnsubs); roleUnsubs = unsubAll(roleUnsubs);
   Object.assign(S, { user, me:null, isAdmin:false, isScheduler:false, employees:[], empLoaded:false, accessDenied:false, settings:{ ...DEFAULT_SETTINGS },
     pendingSwaps:[], swapsFrom:[], swapsTo:[], swaps:[], lastAccess:'', draft:undefined, published:undefined, myAvail:undefined,
-    roles:{ admins:[], schedulers:[] }, rolesLoaded:false, roleSig:'', pendingWeeks:[], vacations:[] });
+    roles:{ admins:[], schedulers:[] }, rolesLoaded:false, roleSig:'', pendingWeeks:[], vacations:[], log:[], pay:null });
   vacCache = {};
   S.ui = { email:S.ui.email || '' };
   if (!user || (!DEMO && !user.emailVerified)) { render(); return; }
@@ -388,6 +389,8 @@ function settle(){
     S.availWeek = nextWeekId();
     roleUnsubs = unsubAll(roleUnsubs); S.pendingSwaps = []; S.pendingWeeks = []; S.vacations = []; vacCache = {};
     const onVac = l => { S.vacations = l; vacCache = {}; render(); };
+    S.log = [];
+    if (canSeeLog()) roleUnsubs.push(api.watchQuery('log', [], l => { S.log = l.sort((a, b) => (b.at || 0) - (a.at || 0)); if (S.tab === 'log') render(); }, () => {}));
     // מנהלים ומשבץ רואים את כל החופשות; עובד רואה רק את שלו
     if (isA || isSch) roleUnsubs.push(api.watchQuery('vacations', [], onVac, () => {}));
     else if (S.me) roleUnsubs.push(api.watchQuery('vacations', [['email','==',email]], onVac, () => {}));
@@ -672,6 +675,207 @@ function cmpKey(d){
   const sortObj = o => Object.fromEntries(Object.keys(o).sort().map(k => [k, Array.isArray(o[k]) ? [...o[k]].sort() : (typeof o[k] === 'object' ? sortObj(o[k]) : o[k])]));
   return JSON.stringify([p.satMode, sortObj(p.assignments), sortObj(p.notes), p.agaf]);
 }
+// ---------- יומן שינויים (רק LOG_VIEWER רואה; כל פעולה חשובה נרשמת) ----------
+const LOG_VIEWER = 'ariegoss@gmail.com';
+const canSeeLog = () => DEMO ? !!S.user?.demoAdmin : S.email === LOG_VIEWER;
+function logEvent(text, weekId){
+  try {
+    api.set('log/' + api.newId('log'), { at:Date.now(), by:S.email, byName:S.me?.name || S.user?.displayName || S.email, text:String(text).slice(0, 700), weekId:weekId || '' }).catch(() => {});
+  } catch(e){}
+}
+const nm = id => empById(id)?.name || 'עובד שנמחק';
+const weekLbl = w => `\u2066${dm(w)}–${dm(addDays(w, 6))}\u2069`;
+function asgDiff(oldA, newA){
+  const add = [], rem = [];
+  for (const sl of ALL_SLOTS){
+    const o = oldA?.[sl.key] || [], n = newA?.[sl.key] || [];
+    n.filter(x => !o.includes(x)).forEach(x => add.push(`${nm(x)} ל${slotShort(sl)}`));
+    o.filter(x => !n.includes(x)).forEach(x => rem.push(`${nm(x)} מ${slotShort(sl)}`));
+  }
+  return [add.length ? 'נוספו: ' + add.join(', ') : '', rem.length ? 'הוסרו: ' + rem.join(', ') : ''].filter(Boolean).join(' | ');
+}
+function logView(){
+  if (!canSeeLog()) return '';
+  const list = S.log.slice(0, 300);
+  return `<div class="card"><h2>יומן שינויים</h2><div class="small muted" style="margin-bottom:8px">רק אתה רואה את הלשונית הזו. נרשמות פעולות על הסידור, החלפות, חופשות, עובדים והגדרות. מוצגות ${list.length} הפעולות האחרונות${S.log.length > 300 ? ` מתוך ${S.log.length}` : ''}.</div>
+    ${list.length ? list.map(l => `<div class="it" style="padding:8px 0;border-bottom:1px solid var(--line)"><div class="small muted"><span dir="ltr">${fmtDT(l.at)}</span> · <b>${esc(l.byName || l.by)}</b>${l.weekId ? ` · שבוע ${weekLbl(l.weekId)}` : ''}</div><div>${esc(l.text)}</div></div>`).join('') : '<div class="empty">עוד אין רישומים</div>'}</div>`;
+}
+
+// ---------- הוספת המשמרות ליומן הטלפון (קובץ ICS) ----------
+function slotDate(weekId, min){ const d = parseYmd(weekId); d.setMinutes(d.getMinutes() + min); return d; }
+const icsDT = d => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
+const icsEsc = t => String(t || '').replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+function buildIcs(pub, weekId, me){
+  const asg = pub.assignments || {}, ev = [], stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+  const add = (uid, s0, e0, title, desc) => ev.push(['BEGIN:VEVENT', `UID:${uid}@shibutz`, `DTSTAMP:${stamp}`, `DTSTART:${icsDT(slotDate(weekId, s0))}`, `DTEND:${icsDT(slotDate(weekId, e0))}`,
+    `SUMMARY:${icsEsc(title)}`, desc ? `DESCRIPTION:${icsEsc(desc)}` : '', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsEsc(title), 'TRIGGER:-PT1H', 'END:VALARM', 'END:VEVENT'].filter(Boolean).join('\r\n'));
+  for (const sl of getSlots(pub.satMode)) if ((asg[sl.key] || []).includes(me)){
+    const others = asg[sl.key].filter(x => x !== me).map(nm), note = pub.notes?.[sl.key]?.[me];
+    add(`${weekId}-${sl.key}-${me}`, sl.s, sl.e, `משמרת ${sl.name}${note ? ' (' + note + ')' : ''}`, others.length ? 'עם: ' + others.join(', ') : '');
+  }
+  for (const g of (pub.agaf || [])) if (g.empId === me){ const iv = agafIv(g); add(`${weekId}-${g.id}-${me}`, iv.s, iv.e, 'משמרת אגף', g.note || ''); }
+  return { count:ev.length, text:['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//shibutz//he', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', ...ev, 'END:VCALENDAR'].join('\r\n') + '\r\n' };
+}
+function downloadBlob(blob, name){
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+}
+
+// ---------- הסידור כתמונה ----------
+function scheduleCanvas(pub, weekId){
+  const Wd = 1080, P = 28, LBL = 150, CH = 46, GAP = 8, F = "'Heebo', Arial, sans-serif";
+  const asg = pub.assignments || {}, slots = getSlots(pub.satMode);
+  const days = [];
+  for (let d = 0; d < 7; d++){
+    const cells = slots.filter(sl => sl.day === d && (!sl.sat || (asg[sl.key] || []).length)).map(sl => ({
+      title:sl.name, time:`${sl.start}–${sl.end}`,
+      chips:(asg[sl.key] || []).map(id => ({ id, text:(empById(id)?.isCommander ? '★ ' : '') + nm(id) + (pub.notes?.[sl.key]?.[id] ? ' · ' + pub.notes[sl.key][id] : '') })) }));
+    const ag = (pub.agaf || []).filter(g => g.day === d);
+    if (ag.length) cells.push({ title:'אגף', time:'', chips:ag.map(g => ({ id:g.empId, text:`${nm(g.empId)} \u2066${g.start}–${g.end}\u2069${g.note ? ' · ' + g.note : ''}` })) });
+    const rows = Math.max(1, ...cells.map(c => c.chips.length));
+    days.push({ d, cells, h:44 + rows * (CH + GAP) + 14 });
+  }
+  const HEAD = 120, FOOT = 50, H = HEAD + days.reduce((a, x) => a + x.h, 0) + FOOT;
+  const cv = document.createElement('canvas'); cv.width = Wd; cv.height = H;
+  const c = cv.getContext('2d');
+  const rr = (x, y, w, h, r) => { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); };
+  const txt = (t, x, y, font, color, dir = 'rtl', align = 'right') => { c.font = font; c.fillStyle = color; c.direction = dir; c.textAlign = align; c.fillText(t, x, y); };
+  const fit = (t, maxW) => { if (c.measureText(t).width <= maxW) return t; while (t.length > 1 && c.measureText(t + '…').width > maxW) t = t.slice(0, -1); return t + '…'; };
+  c.fillStyle = '#ffffff'; c.fillRect(0, 0, Wd, H);
+  const g = c.createLinearGradient(0, 0, Wd, 0); g.addColorStop(0, '#3b5bdb'); g.addColorStop(1, '#1e3a8a'); c.fillStyle = g; c.fillRect(0, 0, Wd, HEAD);
+  c.textBaseline = 'middle';
+  txt('סידור עבודה', Wd - P, 44, `800 44px ${F}`, '#fff');
+  txt(`${dm(weekId)} – ${dm(addDays(weekId, 6))}`, Wd - P, 92, `500 28px ${F}`, '#dbe4ff', 'ltr', 'right');
+  let y = HEAD;
+  for (const day of days){
+    c.fillStyle = day.d % 2 ? '#f7f8fb' : '#ffffff'; c.fillRect(0, y, Wd, day.h);
+    c.fillStyle = '#e2e6ee'; c.fillRect(0, y, Wd, 1);
+    txt(DAYS[day.d], Wd - P, y + 30, `700 30px ${F}`, '#172033');
+    txt(dm(addDays(weekId, day.d)), Wd - P, y + 66, `400 22px ${F}`, '#667085', 'ltr', 'right');
+    const areaR = Wd - P - LBL, areaW = areaR - P, n = day.cells.length || 1, cw = areaW / n;
+    if (!day.cells.length) txt('—', areaR, y + 40, `400 26px ${F}`, '#98a2b3');
+    day.cells.forEach((cell, i) => {
+      const xr = areaR - i * cw, inner = cw - 14;
+      txt(cell.title, xr, y + 24, `700 24px ${F}`, '#172033');
+      c.font = `700 24px ${F}`; const tw = c.measureText(cell.title).width;
+      if (cell.time) txt(cell.time, xr - tw - 10, y + 25, `400 19px ${F}`, '#667085', 'ltr', 'right');
+      cell.chips.forEach((ch, j) => {
+        const cy = y + 44 + j * (CH + GAP), col = empColor(ch.id);
+        c.font = `600 24px ${F}`; c.direction = 'rtl';
+        const t = fit(ch.text, inner - 28), w = Math.min(inner, c.measureText(t).width + 28);
+        c.fillStyle = col; rr(xr - w, cy, w, CH, CH / 2); c.fill();
+        txt(t, xr - 14, cy + CH / 2 + 1, `600 24px ${F}`, '#fff');
+      });
+    });
+    y += day.h;
+  }
+  c.fillStyle = '#e2e6ee'; c.fillRect(0, y, Wd, 1);
+  txt('עודכן: ' + fmtDT(pub.updatedAt || pub.publishedAt), Wd - P, y + FOOT / 2, `400 20px ${F}`, '#667085');
+  return cv;
+}
+function shareSchedule(pub, weekId){
+  if (!pub) return toast('הסידור של השבוע הזה לא מפורסם', 'bad');
+  let blob;
+  try {
+    const url = scheduleCanvas(pub, weekId).toDataURL('image/png'), bin = atob(url.split(',')[1]), arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    blob = new Blob([arr], { type:'image/png' });
+  } catch(e){ return toast('לא הצלחתי ליצור תמונה: ' + errMsg(e), 'bad'); }
+  const name = `sidur-${weekId}.png`, file = new File([blob], name, { type:'image/png' });
+  if (navigator.canShare && navigator.canShare({ files:[file] })){
+    navigator.share({ files:[file], title:'סידור עבודה' }).catch(e => { if (e?.name !== 'AbortError') downloadBlob(blob, name); });
+  } else { downloadBlob(blob, name); toast('התמונה נשמרה. אפשר לצרף אותה בוואטסאפ', 'ok'); }
+}
+
+// ---------- מחשבון שכר (לפי קובץ האקסל; הנתונים נשמרים רק במכשיר של העובד) ----------
+const PAY_HOURS = [['reg','רגילות',1], ['ot125','ש"נ 125%',1.25], ['ot150','ש"נ 150%',1.5], ['sat150','שבת 150%',1.5], ['sat200','שבת 200%',2], ['add20',"תוס' 20%",0.2], ['add50',"תוס' 50%",0.5], ['zchut','זכות שבת',1]];
+const PAY_DAYS = [['sick','ימי מחלה'], ['vacd','ימי חופש'], ['choice','ימי בחירה'], ['shabaton','ימי שבתון']];
+const PAY_DEF = { meal:15.5, meal3:9.2, dayHours:7.05 };
+const PAY_RATE = 48.47;                       // שכר שעתי ברירת מחדל; כל עובד יכול לשנות אצלו
+const payRate = st => st.rate === undefined || st.rate === '' ? PAY_RATE : num(st.rate);
+const payKey = () => 'shibutz-pay:' + S.email;
+function payStore(){ try { return JSON.parse(localStorage.getItem(payKey()) || '{}') || {}; } catch(e){ return {}; } }
+function paySave(st){ try { localStorage.setItem(payKey(), JSON.stringify(st)); return true; } catch(e){ return false; } }
+const payMonth = () => S.ui.payMonth || todayYmd().slice(0, 7);
+const num = v => { const x = parseFloat(v); return isFinite(x) ? x : 0; };
+function payCalc(st, month){
+  const f = st.months?.[month] || {}, rate = payRate(st), k = { ...PAY_DEF, ...(st.consts || {}) }, lines = [];
+  for (const [key, label, mult] of PAY_HOURS) lines.push([label, num(f[key]) * rate * mult]);
+  lines.push(['כלכלה', num(f.meal) * num(k.meal)], ['כלכלה 3', num(f.meal3) * num(k.meal3)], ['נסיעות', num(f.travel)], ['מוניות', num(f.taxi)]);
+  for (const [key, label] of PAY_DAYS) lines.push([label, num(f[key]) * num(k.dayHours) * rate]);
+  return { lines, total:lines.reduce((a, l) => a + l[1], 0) };
+}
+const nis = x => '₪' + x.toLocaleString('he-IL', { minimumFractionDigits:2, maximumFractionDigits:2 });
+async function loadPay(){
+  const month = payMonth(), me = S.me?.id;
+  if (!me) return;
+  S.pay = { month, loading:true };
+  const [y, m] = month.split('-').map(Number), first = new Date(y, m - 1, 1), last = new Date(y, m, 0);
+  const start = new Date(first); start.setDate(start.getDate() - start.getDay() - 7);          // שבוע קודם: לילה שמתחיל בחודש הקודם לא נספר, אבל מכסה קצוות
+  const shifts = []; let weeks = 0, missing = 0;
+  for (let w = new Date(start); w <= last; w.setDate(w.getDate() + 7)){
+    const wid = ymd(w);
+    let pub = null; try { pub = await api.get('published/' + wid); } catch(e){}
+    if (payMonth() !== month) return;
+    const inMonth = [0,1,2,3,4,5,6].some(d => addDays(wid, d).startsWith(month));
+    if (!pub){ if (inMonth) missing++; continue; }
+    if (inMonth) weeks++;
+    for (const sl of getSlots(pub.satMode)) if ((pub.assignments?.[sl.key] || []).includes(me)){
+      const date = addDays(wid, sl.day);
+      if (date.startsWith(month)) shifts.push({ date, name:sl.name, time:`${sl.start}–${sl.end}`, hours:sl.hours, night:NIGHT_CODES.has(sl.code), weekend:(sl.day === 5 && sl.code === 'N') || sl.day === 6, note:pub.notes?.[sl.key]?.[me] || '' });
+    }
+    for (const g of (pub.agaf || [])) if (g.empId === me){
+      const date = addDays(wid, g.day), iv = agafIv(g);
+      if (date.startsWith(month)) shifts.push({ date, name:'משמרת אגף', time:`${g.start}–${g.end}`, hours:(iv.e - iv.s) / 60, night:iv.night, weekend:false, agaf:true, note:g.note || '' });
+    }
+  }
+  shifts.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+  S.pay = { month, loading:false, shifts, weeks, missing };
+  if (S.tab === 'mypay') render();
+}
+function payView(){
+  const month = payMonth(), [y, m] = month.split('-').map(Number), st = payStore(), f = st.months?.[month] || {}, k = { ...PAY_DEF, ...(st.consts || {}) };
+  if (!S.pay || S.pay.month !== month) { loadPay(); }
+  const pay = S.pay && S.pay.month === month ? S.pay : { loading:true };
+  let h = `<div class="weeknav"><button data-act="payMonth" data-d="-1" aria-label="חודש קודם">›</button><div class="lbl">${MONTHS[m - 1]} ${y}</div><button data-act="payMonth" data-d="1" aria-label="חודש הבא">‹</button></div>`;
+  h += `<div class="card"><h2>השעות שלי לפי הסידור</h2>`;
+  if (pay.loading) h += '<div class="muted">טוען...</div>';
+  else {
+    const sh = pay.shifts, sum = fn => sh.filter(fn).reduce((a, x) => a + x.hours, 0), cnt = fn => sh.filter(fn).length;
+    const row = (l, n, hrs) => `<tr><td>${l}</td><td>${n}</td><td>${+hrs.toFixed(2)}</td></tr>`;
+    h += `<table class="t"><thead><tr><th></th><th>משמרות</th><th>שעות</th></tr></thead><tbody>
+      ${row('<b>סה"כ</b>', sh.length, sum(() => true))}${row('מתוכן לילה', cnt(x => x.night), sum(x => x.night))}${row('מתוכן סוף שבוע (שישי לילה ושבת)', cnt(x => x.weekend), sum(x => x.weekend))}${cnt(x => x.agaf) ? row('מתוכן משמרות אגף', cnt(x => x.agaf), sum(x => x.agaf)) : ''}</tbody></table>
+      <div class="small muted" style="margin-top:8px">לפי הסידורים שפורסמו (${pay.weeks} שבועות${pay.missing ? `, ${pay.missing} שבועות בחודש הזה עוד לא פורסמו` : ''}). משמרת נספרת לפי התאריך שבו היא מתחילה, ובאורך המלא שלה: הערה כמו "עד 15:00" לא מקצרת אותה כאן.</div>
+      ${sh.length ? `<details style="margin-top:8px"><summary class="small" style="cursor:pointer">פירוט המשמרות</summary>${sh.map(x => `<div class="small" style="padding:4px 0;border-bottom:1px dashed var(--line)"><span dir="ltr">${dmy(x.date)}</span> · ${esc(x.name)} <span dir="ltr">${x.time}</span> · ${+x.hours.toFixed(2)} ש׳${x.note ? ' · 📝 ' + esc(x.note) : ''}</div>`).join('')}</details>` : ''}`;
+  }
+  h += `</div>`;
+  const inp = (key, label, hint = '') => `<label class="f"><span>${label}${hint ? ` <span class="muted">${hint}</span>` : ''}</span><input type="number" inputmode="decimal" step="any" min="0" id="pay-${key}" data-pay="${key}" value="${f[key] ?? ''}" placeholder="0"></label>`;
+  const calc = payCalc(st, month);
+  h += `<div class="card"><h2>מחשבון ברוטו</h2><div class="small muted" style="margin-bottom:10px">ממלאים את השעות לפי דו"ח הפיצול, כמו בקובץ האקסל. הנתונים נשמרים רק במכשיר הזה, ואף אחד אחר לא רואה אותם.</div>
+    <label class="f"><span>שכר שעתי (₪)</span><input type="number" inputmode="decimal" step="any" min="0" id="pay-rate" data-pay="rate" value="${st.rate ?? ''}" placeholder="${PAY_RATE}"></label><div class="small muted" style="margin:-6px 0 10px">אם השדה ריק, החישוב לפי ${PAY_RATE} ₪ לשעה.</div><label style="display:none"></label>
+    <div class="grid2">${PAY_HOURS.map(([key, label, mult]) => inp(key, label, `×${mult}`)).join('')}
+      ${inp('meal', 'כלכלה', `×${k.meal} ₪`)}${inp('meal3', 'כלכלה 3', `×${k.meal3} ₪`)}${inp('travel', 'נסיעות', '₪')}${inp('taxi', 'מוניות', '₪')}
+      ${PAY_DAYS.map(([key, label]) => inp(key, label, `×${k.dayHours} ש׳`)).join('')}</div>
+    <div class="paytotal">ברוטו משוער: <b id="pay-total">${nis(calc.total)}</b></div>
+    <details style="margin-top:10px"><summary class="small" style="cursor:pointer">פירוט החישוב</summary><div id="pay-lines">${payLines(calc)}</div></details>
+    <details style="margin-top:8px"><summary class="small" style="cursor:pointer">ערכים קבועים (מהקובץ, אפשר לעדכן)</summary><div class="grid2" style="margin-top:8px">
+      <label class="f"><span>כלכלה (₪ ליחידה)</span><input type="number" step="any" min="0" id="payc-meal" data-payc="meal" value="${k.meal}"></label>
+      <label class="f"><span>כלכלה 3 (₪ ליחידה)</span><input type="number" step="any" min="0" id="payc-meal3" data-payc="meal3" value="${k.meal3}"></label>
+      <label class="f"><span>שעות ביום מחלה/חופש</span><input type="number" step="any" min="0" id="payc-dayHours" data-payc="dayHours" value="${k.dayHours}"></label></div></details>
+    <p class="small muted" style="margin-bottom:0">זו הערכה בלבד, לפני מס וניכויים, ולא תלוש שכר.</p></div>`;
+  return h;
+}
+const payLines = calc => calc.lines.filter(l => l[1]).map(l => `<div class="row small" style="padding:3px 0"><span>${l[0]}</span><span class="spacer"></span><span dir="ltr">${nis(l[1])}</span></div>`).join('') || '<div class="small muted">עוד לא הוזנו נתונים</div>';
+function payInput(t){
+  const st = payStore(), month = payMonth();
+  if (t.dataset.payc){ (st.consts ||= {})[t.dataset.payc] = t.value === '' ? PAY_DEF[t.dataset.payc] : num(t.value); }
+  else if (t.dataset.pay === 'rate') st.rate = t.value === '' ? '' : num(t.value);
+  else { const mo = ((st.months ||= {})[month] ||= {}); if (t.value === '') delete mo[t.dataset.pay]; else mo[t.dataset.pay] = num(t.value); }
+  paySave(st);
+  const calc = payCalc(st, month), tot = document.getElementById('pay-total'), ln = document.getElementById('pay-lines');
+  if (tot) tot.textContent = nis(calc.total); if (ln) ln.innerHTML = payLines(calc);
+}
+
 // קישור שפותח את וואטסאפ עם הודעה מוכנה; המשבץ או המנהל בוחר את קבוצת הצוות ושולח
 function waLink(){
   const url = location.href.split('#')[0].split('?')[0];
@@ -733,6 +937,7 @@ async function approveSwap(id){
     const dr = await api.get('weeks/'+sw.weekId);
     if (dr){ try { await api.set('weeks/'+sw.weekId, { ...dr, assignments:applySwap(dr.assignments || {}, sw, true), notes:dropNotes(dr.notes) }); } catch(e){} }
     await api.set('swaps/'+sw.id, { status:'approved', decidedAt:Date.now(), decidedBy:S.me?.name || S.email }, true);
+    logEvent(`אישר החלפה: ${swapText(sw)}`, sw.weekId);
     toast('ההחלפה אושרה והסידור עודכן', 'ok');
   } catch(e){ toast(errMsg(e), 'bad'); }
 }
@@ -832,9 +1037,9 @@ function headerView(){
 }
 function tabsView(){
   const tabs = S.view === 'admin'
-    ? (S.isAdmin ? [['schedule','שיבוץ', S.pendingWeeks.length], ['avail','אילוצים'], ['swaps','החלפות', S.pendingSwaps.length], ['vac','חופשות', S.vacations.filter(v => v.status === 'pending').length], ['settings','הגדרות']]
+    ? (S.isAdmin ? [['schedule','שיבוץ', S.pendingWeeks.length], ['avail','אילוצים'], ['swaps','החלפות', S.pendingSwaps.length], ['vac','חופשות', S.vacations.filter(v => v.status === 'pending').length], ['settings','הגדרות'], ...(canSeeLog() ? [['log','יומן']] : [])]
                  : [['schedule','שיבוץ'], ['avail','אילוצים'], ['vac','חופשות']])
-    : [['myschedule','הסידור', myUpdates().length], ['myavail','אילוצים'], ['myswaps','החלפות', S.swapsTo.filter(x => x.status === 'offered').length], ['myvac','חופשות']];
+    : [['myschedule','הסידור', myUpdates().length], ['myavail','אילוצים'], ['myswaps','החלפות', S.swapsTo.filter(x => x.status === 'offered').length], ['myvac','חופשות'], ['mypay','שכר']];
   return `<nav class="tabs"><div class="tabs-in">${tabs.map(([k, l, b]) =>
     `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-tab="${k}">${l}${b ? `<span class="badge">${b}</span>` : ''}</button>`).join('')}</div></nav>`;
 }
@@ -844,11 +1049,13 @@ function mainView(){
     if (S.tab === 'swaps' && S.isAdmin) return adminSwapsView();
     if (S.tab === 'settings' && S.isAdmin) return settingsView();
     if (S.tab === 'vac') return adminVacView();
+    if (S.tab === 'log' && canSeeLog()) return logView();
     return adminScheduleView();
   }
   if (S.tab === 'myavail') return empAvailView();
   if (S.tab === 'myswaps') return empSwapsView();
   if (S.tab === 'myvac') return empVacView();
+  if (S.tab === 'mypay') return payView();
   return empScheduleView();
 }
 const loadingCard = () => `<div class="card empty">טוען...</div>`;
@@ -891,7 +1098,8 @@ function adminScheduleView(){
       ${S.published?.publishedAt ? `<span class="small muted">${fmtDT(S.published.updatedAt || S.published.publishedAt)}</span>` : ''}
       <span class="spacer"></span>${mainBtn}
     </div>
-    ${ps.cls === 'pub' ? `<a class="btn wa" style="margin-top:12px" target="_blank" rel="noopener" href="${esc(waLink())}">📲 שלח לקבוצת הוואטסאפ שהסידור פורסם</a>` : ''}
+    ${ps.cls === 'pub' ? `<a class="btn wa" style="margin-top:12px" target="_blank" rel="noopener" href="${esc(waLink())}">📲 שלח לקבוצת הוואטסאפ שהסידור פורסם</a>
+    <button class="btn" style="display:block;width:100%;margin-top:8px" data-act="shareImgAdmin">🖼 שלח את הסידור כתמונה</button>` : ''}
     <div class="row" style="margin-top:12px">
       <button class="btn sm" data-act="auto" data-full="0" ${dis}>⚡ השלם עד המינימום</button>
       <button class="btn sm" data-act="auto" data-full="1" ${dis}>⚡ שבץ מלא</button>
@@ -1026,6 +1234,7 @@ function swapDesc(sw){
   if (sw.toSlot) return `<b>${f}</b> ⇄ <b>${t}</b><div class="small">${f} נותן: ${esc(slotLabel(sw.weekId, sw.fromSlot))}<br>${t} נותן: ${esc(slotLabel(sw.weekId, sw.toSlot))}</div>`;
   return `<b>${f}</b> ← <b>${t}</b><div class="small">${t} לוקח את: ${esc(slotLabel(sw.weekId, sw.fromSlot))}</div>`;
 }
+const swapText = sw => sw.toSlot ? `${nm(sw.fromEmp)} (${slotLabel(sw.weekId, sw.fromSlot)}) ⇄ ${nm(sw.toEmp)} (${slotLabel(sw.weekId, sw.toSlot)})` : `${nm(sw.toEmp)} במקום ${nm(sw.fromEmp)} ב${slotLabel(sw.weekId, sw.fromSlot)}`;
 function swapItem(sw, admin){
   const toName = empById(sw.toEmp)?.name || 'העובד', me = S.me?.id;
   const st = { offered:`ממתין לאישור של ${toName}`, pending:'ממתין לאישור מנהל', approved:'אושר ✓', rejected:'נדחה ע"י מנהל', declined:`${toName} לא אישר` }[sw.status] || sw.status;
@@ -1113,7 +1322,7 @@ function empScheduleView(){
   if (S.published === null) return h + `<div class="card empty">הסידור לשבוע הזה עדיין לא פורסם</div>`;
   const pub = S.published, slots = getSlots(pub.satMode), asg = pub.assignments || {}, me = S.me.id;
   const mine = slots.filter(sl => (asg[sl.key] || []).includes(me));
-  h += `<div class="card"><h2>המשמרות שלי (${mine.length})</h2>`;
+  h += `<div class="card"><div class="row" style="margin-bottom:10px"><h2 style="margin:0">המשמרות שלי (${mine.length})</h2><span class="spacer"></span>${mine.length || (pub.agaf || []).some(g => g.empId === me) ? '<button class="btn sm" data-act="icsWeek">📆 הוסף ליומן</button>' : ''}</div>`;
   if (!mine.length && !(pub.agaf || []).some(g => g.empId === me)) h += '<div class="muted">אין לך משמרות בשבוע הזה</div>';
   for (const sl of mine){
     const others = (asg[sl.key] || []).filter(id => id !== me).map(id => empById(id)?.name).filter(Boolean);
@@ -1127,7 +1336,7 @@ function empScheduleView(){
   const myAgaf = (pub.agaf || []).filter(g => g.empId === me).sort((a, b) => a.day - b.day);
   for (const g of myAgaf) h += `<div class="myshift"><div class="datebox">${DAYS[g.day]}<br>${dm(addDays(S.weekId, g.day))}</div><div style="flex:1"><b>🏢 משמרת אגף</b> <span class="time" dir="ltr">${g.start}–${g.end}</span>${g.note ? `<div class="small muted">${esc(g.note)}</div>` : ''}</div></div>`;
   h += `</div>`;
-  h += `<div class="small muted" style="margin:0 4px 10px">עודכן לאחרונה: ${fmtDT(pub.updatedAt || pub.publishedAt)}</div>`;
+  h += `<div class="row" style="margin:0 4px 10px"><span class="small muted">עודכן לאחרונה: ${fmtDT(pub.updatedAt || pub.publishedAt)}</span><span class="spacer"></span><button class="btn sm" data-act="shareImgEmp">🖼 שמור כתמונה</button></div>`;
   h += '<div class="days">';
   for (let d = 0; d < 7; d++){
     h += `<div class="card day"><div class="day-h"><span>${DAYS[d]}</span><span class="muted small">${dm(addDays(S.weekId, d))}</span></div>
@@ -1274,15 +1483,20 @@ const A = {
     if (iss.errors.length && !confirm(`יש ${iss.errors.length} חוסרים באיוש. לפרסם בכל זאת?`)) return;
     try {
       S.draft.updatedAt = Date.now();
-      if (S.draft.review?.status === 'pending') S.draft.review = { ...S.draft.review, status:'approved', note:'', decidedBy:S.me?.name || S.email, decidedAt:Date.now() };
+      const wasReview = S.draft.review?.status === 'pending' ? (S.draft.review.submittedBy || 'המשבץ') : '';
+      if (wasReview) S.draft.review = { ...S.draft.review, status:'approved', note:'', decidedBy:S.me?.name || S.email, decidedAt:Date.now() };
+      const prevPub = S.published;
+      const payload = pubPayload(S.draft);
       await api.set('weeks/'+S.weekId, S.draft);
-      await api.set('published/'+S.weekId, { ...pubPayload(S.draft), publishedAt:Date.now(), publishedBy:S.email });
+      await api.set('published/'+S.weekId, { ...payload, publishedAt:Date.now(), publishedBy:S.email });
+      const n = Object.values(payload.assignments).reduce((a, x) => a + x.length, 0);
+      logEvent((wasReview ? `אישר את הסידור ששלח ${wasReview}. ` : '') + (prevPub ? `עדכן את הסידור שפורסם. ${asgDiff(prevPub.assignments, payload.assignments) || 'בלי שינוי בשיבוצים (הערות או משמרות אגף)'}` : `פרסם את הסידור (${n} שיבוצים)`), S.weekId);
       toast('הסידור פורסם לעובדים ✓', 'ok');
     } catch(e){ toast(errMsg(e), 'bad'); }
   },
   unpublish: async () => {
     if (!confirm('לבטל את הפרסום? העובדים לא יראו את הסידור עד שתפרסם שוב.')) return;
-    try { await api.del('published/'+S.weekId); toast('הפרסום בוטל'); } catch(e){ toast(errMsg(e), 'bad'); }
+    try { await api.del('published/'+S.weekId); logEvent('ביטל את פרסום הסידור', S.weekId); toast('הפרסום בוטל'); } catch(e){ toast(errMsg(e), 'bad'); }
   },
   submitReview: async () => {
     if (S.isAdmin || isLocked()) return;
@@ -1292,7 +1506,7 @@ const A = {
     if (note === null) return;
     S.draft.review = { status:'pending', submittedBy:S.me?.name || S.email, submittedAt:Date.now(), submitNote:note.trim() };
     S.draft.updatedAt = Date.now();
-    try { await api.set('weeks/'+S.weekId, S.draft); toast('הסידור נשלח לאישור המנהלים', 'ok'); } catch(e){ toast(errMsg(e), 'bad'); }
+    try { await api.set('weeks/'+S.weekId, S.draft); logEvent('שלח את הסידור לאישור מנהלים' + (note.trim() ? ': ' + note.trim() : ''), S.weekId); toast('הסידור נשלח לאישור המנהלים', 'ok'); } catch(e){ toast(errMsg(e), 'bad'); }
     render();
   },
   withdrawReview: async () => {
@@ -1305,19 +1519,19 @@ const A = {
     const note = prompt('מה לתקן? (ההערה תוצג למשבץ)', '');
     if (note === null) return;
     S.draft.review = { ...S.draft.review, status:'rejected', note:note.trim(), decidedBy:S.me?.name || S.email, decidedAt:Date.now() };
-    try { await api.set('weeks/'+S.weekId, S.draft); toast('הסידור הוחזר למשבץ'); } catch(e){ toast(errMsg(e), 'bad'); }
+    try { await api.set('weeks/'+S.weekId, S.draft); logEvent('החזיר את הסידור למשבץ' + (note.trim() ? ': ' + note.trim() : ''), S.weekId); toast('הסידור הוחזר למשבץ'); } catch(e){ toast(errMsg(e), 'bad'); }
     render();
   },
   addAdmin: async () => {
     const v = (S.ui.newAdmin || '').trim().toLowerCase();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return toast('כתובת המייל לא תקינה', 'bad');
     if (OWNER_EMAILS.includes(v) || S.roles.admins.includes(v)) return toast('המייל הזה כבר מנהל', 'bad');
-    try { await api.set('config/roles', { admins:[...S.roles.admins, v] }, true); S.ui.newAdmin = ''; toast('המנהל נוסף', 'ok'); render(); }
+    try { await api.set('config/roles', { admins:[...S.roles.admins, v] }, true); S.ui.newAdmin = ''; logEvent('הוסיף מנהל: ' + v); toast('המנהל נוסף', 'ok'); render(); }
     catch(e){ toast(errMsg(e), 'bad'); }
   },
   removeAdmin: async d => {
     if (!confirm(`להסיר את ${d.email} מרשימת המנהלים?`)) return;
-    try { await api.set('config/roles', { admins:S.roles.admins.filter(x => x !== d.email) }, true); } catch(e){ toast(errMsg(e), 'bad'); }
+    try { await api.set('config/roles', { admins:S.roles.admins.filter(x => x !== d.email) }, true); logEvent('הסיר מנהל: ' + d.email); } catch(e){ toast(errMsg(e), 'bad'); }
   },
   noteAsg: d => {
     if (isLocked()) return;
@@ -1344,12 +1558,12 @@ const A = {
   absAll: d => setAbsence(d.emp, a => { a.days = [0,1,2,3,4,5,6]; return a; }),
   absClear: d => { if (confirm(`לנקות את החופש של ${empById(d.emp)?.name} בשבוע הזה?`)) setAbsence(d.emp, () => ({ days:[] })); },
   approve: d => approveSwap(d.id),
-  reject: async d => { try { await api.set('swaps/'+d.id, { status:'rejected', decidedAt:Date.now(), decidedBy:S.me?.name || S.email }, true); toast('הבקשה נדחתה'); } catch(e){ toast(errMsg(e), 'bad'); } },
+  reject: async d => { try { const sw0 = S.pendingSwaps.find(x => x.id === d.id); await api.set('swaps/'+d.id, { status:'rejected', decidedAt:Date.now(), decidedBy:S.me?.name || S.email }, true); if (sw0) logEvent(`דחה החלפה: ${swapText(sw0)}`, sw0.weekId); toast('הבקשה נדחתה'); } catch(e){ toast(errMsg(e), 'bad'); } },
   addEmp: async () => { try { await api.set('employees/'+api.newId('employees'), { name:'עובד חדש', email:'', isCommander:false, active:true }); } catch(e){ toast(errMsg(e), 'bad'); } },
   delEmp: async d => {
     const e = empById(d.id);
     if (!confirm(`למחוק את ${e?.name}? אם הוא משובץ בסידורים קודמים, עדיף לסמן "לא פעיל".`)) return;
-    try { await api.del('employees/'+d.id); } catch(err){ toast(errMsg(err), 'bad'); }
+    try { await api.del('employees/'+d.id); logEvent('מחק עובד: ' + (e?.name || d.id)); } catch(err){ toast(errMsg(err), 'bad'); }
   },
   seed: async () => {
     try { for (const e of SEED) await api.set('employees/'+e.id, { name:e.name, email:e.email || '', isCommander:!!e.isCommander, active:true }); toast('העובדים נוספו. עכשיו הוסף לכל אחד מייל', 'ok'); }
@@ -1380,9 +1594,19 @@ const A = {
     if (!to) return toast('בחר עובד', 'bad');
     if (type === 'swap' && !S.ui.swapToSlot) return toast('בחר את המשמרת שלו', 'bad');
     const data = { weekId:S.weekId, fromEmp:S.me.id, fromSlot:d.slot, toEmp:to, toSlot: type === 'swap' ? S.ui.swapToSlot : '', note:(S.ui.swapNote || '').trim(), status:'offered', createdAt:Date.now() };
-    try { await api.set('swaps/'+api.newId('swaps'), data); S.ui.swapForm = null; toast(`הבקשה נשלחה ל${empById(to)?.name || 'עובד'} לאישור`, 'ok'); render(); }
+    try { await api.set('swaps/'+api.newId('swaps'), data); S.ui.swapForm = null; logEvent(`ביקש החלפה: ${swapText(data)}`, data.weekId); toast(`הבקשה נשלחה ל${empById(to)?.name || 'עובד'} לאישור`, 'ok'); render(); }
     catch(e){ toast(errMsg(e), 'bad'); }
   },
+  shareImgAdmin: () => shareSchedule(S.published, S.weekId),
+  shareImgEmp: () => shareSchedule(S.published, S.weekId),
+  icsWeek: () => {
+    if (!S.published || !S.me) return;
+    const ics = buildIcs(S.published, S.weekId, S.me.id);
+    if (!ics.count) return toast('אין לך משמרות בשבוע הזה', 'bad');
+    downloadBlob(new Blob([ics.text], { type:'text/calendar;charset=utf-8' }), `mishmarot-${S.weekId}.ics`);
+    toast(`נוצר קובץ יומן עם ${ics.count} משמרות. פתח אותו כדי להוסיף ליומן`, 'ok');
+  },
+  payMonth: d => { const [y, m] = payMonth().split('-').map(Number), x = new Date(y, m - 1 + Number(d.d), 1); S.ui.payMonth = `${x.getFullYear()}-${pad(x.getMonth() + 1)}`; S.pay = null; render(); },
   seenUpdates: () => { myUpdates().forEach(u => seenIds.add(u.id)); try { localStorage.setItem('shibutz-seen', JSON.stringify([...seenIds].slice(-300))); } catch(e){} render(); },
   calMonth: d => { const [y, m] = calMonth().split('-').map(Number), x = new Date(y, m - 1 + Number(d.d), 1); S.ui.calMonth = `${x.getFullYear()}-${pad(x.getMonth() + 1)}`; render(); },
   vacPick: d => {
@@ -1400,27 +1624,27 @@ const A = {
     if (vacLen({ from, to }) > 60) return toast('אפשר לבקש עד 60 ימים בבקשה אחת', 'bad');
     if (S.vacations.some(v => v.empId === me && v.status !== 'rejected' && v.from <= to && from <= v.to)) return toast('כבר יש לך בקשה או חופשה בתאריכים האלה', 'bad');
     const data = { empId:me, email:S.email, from, to, note:(S.ui.vacNote || '').trim().slice(0, 200), status:'pending', createdAt:Date.now() };
-    try { await api.set('vacations/' + api.newId('vacations'), data); S.ui.vacFrom = ''; S.ui.vacTo = ''; S.ui.vacNote = ''; toast('הבקשה נשלחה לאישור מנהל', 'ok'); render(); }
+    try { await api.set('vacations/' + api.newId('vacations'), data); logEvent(`ביקש חופשה: ${vacRange(data)}`); S.ui.vacFrom = ''; S.ui.vacTo = ''; S.ui.vacNote = ''; toast('הבקשה נשלחה לאישור מנהל', 'ok'); render(); }
     catch(e){ toast(errMsg(e), 'bad'); }
   },
   vacCancel: async d => { if (!confirm('לבטל את בקשת החופשה?')) return; try { await api.del('vacations/' + d.id); } catch(e){ toast(errMsg(e), 'bad'); } },
   vacApprove: async d => {
     if (!S.isAdmin) return;
-    try { await api.set('vacations/' + d.id, { status:'approved', decidedBy:S.me?.name || S.email, decidedAt:Date.now(), decisionNote:'' }, true); toast('החופשה אושרה. העובד חסום לשיבוץ בימים האלה', 'ok'); }
+    try { await api.set('vacations/' + d.id, { status:'approved', decidedBy:S.me?.name || S.email, decidedAt:Date.now(), decisionNote:'' }, true); { const v = S.vacations.find(x => x.id === d.id); if (v) logEvent(`אישר חופשה ל${nm(v.empId)}: ${vacRange(v)}`); } toast('החופשה אושרה. העובד חסום לשיבוץ בימים האלה', 'ok'); }
     catch(e){ toast(errMsg(e), 'bad'); }
   },
   vacReject: async d => {
     if (!S.isAdmin) return;
     const note = prompt('סיבה לדחייה (העובד יראה אותה, לא חובה):', '');
     if (note === null) return;
-    try { await api.set('vacations/' + d.id, { status:'rejected', decidedBy:S.me?.name || S.email, decidedAt:Date.now(), decisionNote:note.trim().slice(0, 200) }, true); toast('הבקשה נדחתה'); }
+    try { await api.set('vacations/' + d.id, { status:'rejected', decidedBy:S.me?.name || S.email, decidedAt:Date.now(), decisionNote:note.trim().slice(0, 200) }, true); { const v = S.vacations.find(x => x.id === d.id); if (v) logEvent(`דחה חופשה של ${nm(v.empId)}: ${vacRange(v)}${note.trim() ? ' (' + note.trim() + ')' : ''}`); } toast('הבקשה נדחתה'); }
     catch(e){ toast(errMsg(e), 'bad'); }
   },
   vacDelete: async d => {
     if (!S.isAdmin) return;
     const v = S.vacations.find(x => x.id === d.id);
     if (!v || !confirm(`למחוק את החופשה של ${empById(v.empId)?.name || ''} (${vacRange(v)})? העובד יחזור להיות זמין לשיבוץ.`)) return;
-    try { await api.del('vacations/' + d.id); } catch(e){ toast(errMsg(e), 'bad'); }
+    try { await api.del('vacations/' + d.id); logEvent(`מחק חופשה של ${nm(v.empId)}: ${vacRange(v)}`); } catch(e){ toast(errMsg(e), 'bad'); }
   },
   vacAdminAdd: async () => {
     if (!S.isAdmin) return;
@@ -1430,11 +1654,11 @@ const A = {
     if (to < from) return toast('תאריך הסיום לפני תאריך ההתחלה', 'bad');
     if (S.vacations.some(v => v.empId === emp && v.status !== 'rejected' && v.from <= to && from <= v.to)) return toast('לעובד כבר יש חופשה או בקשה בתאריכים האלה', 'bad');
     const data = { empId:emp, email:(empById(emp)?.email || '').toLowerCase(), from, to, note:(S.ui.vaNote || '').trim().slice(0, 200), status:'approved', createdAt:Date.now(), decidedBy:S.me?.name || S.email, decidedAt:Date.now() };
-    try { await api.set('vacations/' + api.newId('vacations'), data); Object.assign(S.ui, { vaEmp:'', vaFrom:'', vaTo:'', vaNote:'' }); toast('החופשה נוספה', 'ok'); render(); }
+    try { await api.set('vacations/' + api.newId('vacations'), data); logEvent(`הוסיף חופשה ל${nm(emp)}: ${vacRange(data)}`); Object.assign(S.ui, { vaEmp:'', vaFrom:'', vaTo:'', vaNote:'' }); toast('החופשה נוספה', 'ok'); render(); }
     catch(e){ toast(errMsg(e), 'bad'); }
   },
-  acceptSwap: async d => { try { await api.set('swaps/'+d.id, { status:'pending', respondedAt:Date.now() }, true); toast('אישרת. הבקשה עברה לאישור מנהל', 'ok'); } catch(e){ toast(errMsg(e), 'bad'); } },
-  declineSwap: async d => { if (!confirm('לסרב להחלפה?')) return; try { await api.set('swaps/'+d.id, { status:'declined', respondedAt:Date.now() }, true); toast('סירבת להחלפה'); } catch(e){ toast(errMsg(e), 'bad'); } },
+  acceptSwap: async d => { try { await api.set('swaps/'+d.id, { status:'pending', respondedAt:Date.now() }, true); { const x = S.swapsTo.find(q => q.id === d.id); if (x) logEvent(`הסכים להחלפה: ${swapText(x)}`, x.weekId); } toast('אישרת. הבקשה עברה לאישור מנהל', 'ok'); } catch(e){ toast(errMsg(e), 'bad'); } },
+  declineSwap: async d => { if (!confirm('לסרב להחלפה?')) return; try { await api.set('swaps/'+d.id, { status:'declined', respondedAt:Date.now() }, true); { const x = S.swapsTo.find(q => q.id === d.id); if (x) logEvent(`סירב להחלפה: ${swapText(x)}`, x.weekId); } toast('סירבת להחלפה'); } catch(e){ toast(errMsg(e), 'bad'); } },
   cancelSwap: async d => { if (!confirm('לבטל את הבקשה?')) return; try { await api.del('swaps/'+d.id); } catch(e){ toast(errMsg(e), 'bad'); } },
   // התחברות
   login: async () => {
@@ -1466,6 +1690,7 @@ const C = {
   setting: t => {
     const k = t.dataset.key; const v = t.type === 'checkbox' ? t.checked : Number(t.value);
     if (t.type !== 'checkbox' && (!isFinite(v) || v < 0 || t.value === '')) { render(); return; }
+    if (S.settings[k] !== v) logEvent(`שינה הגדרה: ${k} = ${v} (היה ${S.settings[k]})`);
     S.settings = { ...S.settings, [k]:v };
     api.set('config/settings', S.settings).catch(e => toast(errMsg(e), 'bad'));
     render();
@@ -1479,6 +1704,8 @@ const C = {
       if (v && S.employees.some(e => e.id !== id && (e.email || '').toLowerCase() === v)) { toast('המייל הזה כבר משויך לעובד אחר', 'bad'); render(); return; }
     }
     if (k === 'name' && !v) { render(); return; }
+    const old = empById(id)?.[k];
+    if (k !== 'color' && (old ?? '') !== v && !(old === undefined && v === false)) logEvent(`עדכן עובד ${nm(id)}: ${({ name:'שם', email:'מייל', isCommander:'מפקד', isScheduler:'משבץ', active:'פעיל' })[k] || k} = ${v === true ? 'כן' : v === false ? 'לא' : v || '(ריק)'}`);
     api.set('employees/'+id, { [k]:v }, true).catch(e => toast(errMsg(e), 'bad'));
   },
   note: t => { S.myAvail.note = t.value; saveMyAvail(); },
@@ -1495,7 +1722,7 @@ document.addEventListener('click', e => {
   if (fn){ e.preventDefault(); fn({ ...b.dataset }); }
 });
 document.addEventListener('change', e => { const t = e.target; if (t.dataset.change && C[t.dataset.change]) C[t.dataset.change](t); });
-document.addEventListener('input', e => { const t = e.target; if (t.dataset.bind) S.ui[t.dataset.bind] = t.value; });
+document.addEventListener('input', e => { const t = e.target; if (t.dataset.bind) S.ui[t.dataset.bind] = t.value; if (t.dataset.pay || t.dataset.payc) payInput(t); });
 document.addEventListener('submit', e => { const f = e.target; if (f.dataset.form === 'login'){ e.preventDefault(); A.login(); } });
 
 // ---------------- הפעלה ----------------
