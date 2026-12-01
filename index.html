@@ -221,6 +221,10 @@ const slotByKey = k => ALL_SLOTS.find(s => s.key === k);
 const slotShort = sl => `${sl.name} ${DAYS[sl.day]}`;
 function slotLabel(weekId, key){ const sl = slotByKey(key); if(!sl) return key; return `${DAYS[sl.day]} ${dm(addDays(weekId, sl.day))} · ${sl.name} \u2066${sl.start}–${sl.end}\u2069`; }
 const byCreated = (a,b) => (b.createdAt||0) - (a.createdAt||0);
+// מסננים רשומות לא תקינות, כדי שרשומה פגומה אחת לא תפיל את המסך לכולם
+const isDate = x => typeof x === 'string' && /^\d{4}-\d\d-\d\d$/.test(x);
+const okVac = v => !!v && isDate(v.from) && isDate(v.to) && v.from <= v.to && typeof v.empId === 'string';
+const okSwap = x => !!x && isDate(x.weekId) && typeof x.fromSlot === 'string' && typeof x.fromEmp === 'string' && typeof x.toEmp === 'string';
 let toastT;
 function toast(msg, type=''){ const t = $('#toast'); t.textContent = msg; t.className = 'show ' + type; clearTimeout(toastT); toastT = setTimeout(() => t.className = type, 3400); }
 function errMsg(e){
@@ -341,7 +345,7 @@ const DEFAULT_COLORS = { dean:'#dc2626', dor:'#2563eb', kashi:'#16a34a', oren:'#
 const EXTRA_COLORS = ['#4f46e5','#65a30d','#b45309','#0d9488','#9333ea','#475569','#be123c','#0369a1'];
 function empColor(id){
   const e = empById(id);
-  if (e?.color) return e.color;
+  if (/^#[0-9a-fA-F]{6}$/.test(e?.color || '')) return e.color;
   if (DEFAULT_COLORS[id]) return DEFAULT_COLORS[id];
   let h = 0; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return EXTRA_COLORS[h % EXTRA_COLORS.length];
@@ -388,14 +392,14 @@ function settle(){
     S.weekId = isA ? nextWeekId() : currentWeekId();
     S.availWeek = nextWeekId();
     roleUnsubs = unsubAll(roleUnsubs); S.pendingSwaps = []; S.pendingWeeks = []; S.vacations = []; vacCache = {};
-    const onVac = l => { S.vacations = l; vacCache = {}; render(); };
+    const onVac = l => { S.vacations = l.filter(okVac); vacCache = {}; render(); };
     S.log = [];
-    if (canSeeLog()) roleUnsubs.push(api.watchQuery('log', [], l => { S.log = l.sort((a, b) => (b.at || 0) - (a.at || 0)); if (S.tab === 'log') render(); }, () => {}));
+    if (canSeeLog()) roleUnsubs.push(api.watchQuery('log', [], l => { S.log = l.map(x => ({ ...x, weekId:isDate(x.weekId) ? x.weekId : '', at:Number(x.at) || 0 })).sort((a, b) => b.at - a.at); if (S.tab === 'log') render(); }, () => {}));
     // מנהלים ומשבץ רואים את כל החופשות; עובד רואה רק את שלו
     if (isA || isSch) roleUnsubs.push(api.watchQuery('vacations', [], onVac, () => {}));
     else if (S.me) roleUnsubs.push(api.watchQuery('vacations', [['email','==',email]], onVac, () => {}));
     if (isA){
-      roleUnsubs.push(api.watchQuery('swaps', [['status','==','pending']], l => { S.pendingSwaps = l.sort(byCreated); render(); }, () => {}));
+      roleUnsubs.push(api.watchQuery('swaps', [['status','==','pending']], l => { S.pendingSwaps = l.filter(okSwap).sort(byCreated); render(); }, () => {}));
       roleUnsubs.push(api.watchQuery('weeks', [['review.status','==','pending']], l => { S.pendingWeeks = l.sort((a,b) => a.id.localeCompare(b.id)); render(); }, () => {}));
     }
     afterMeChanged();
@@ -408,8 +412,8 @@ function afterMeChanged(){
   meUnsubs = unsubAll(meUnsubs);
   S.swapsFrom = []; S.swapsTo = [];
   if (S.me){
-    meUnsubs.push(api.watchQuery('swaps', [['fromEmp','==',S.me.id]], l => { S.swapsFrom = l; render(); }, () => {}));
-    meUnsubs.push(api.watchQuery('swaps', [['toEmp','==',S.me.id]], l => { S.swapsTo = l; render(); }, () => {}));
+    meUnsubs.push(api.watchQuery('swaps', [['fromEmp','==',S.me.id]], l => { S.swapsFrom = l.filter(okSwap); render(); }, () => {}));
+    meUnsubs.push(api.watchQuery('swaps', [['toEmp','==',S.me.id]], l => { S.swapsTo = l.filter(okSwap); render(); }, () => {}));
   }
   loadWeek();
 }
@@ -433,7 +437,7 @@ function loadWeek(){
   S.draft = undefined; S.published = undefined; S.availability = {}; S.swaps = []; S.prevShifts = {};
   if (!isA && !S.me) return;
   weekUnsubs.push(api.watchDoc('published/'+W, d => { if (S.weekId !== W) return; S.published = d; render(); }, () => { S.published = null; render(); }));
-  weekUnsubs.push(api.watchQuery('swaps', [['weekId','==',W]], l => { if (S.weekId !== W) return; S.swaps = l.sort(byCreated); render(); }, () => {}));
+  weekUnsubs.push(api.watchQuery('swaps', [['weekId','==',W]], l => { if (S.weekId !== W) return; S.swaps = l.filter(okSwap).sort(byCreated); render(); }, () => {}));
   if (isA){
     weekUnsubs.push(api.watchDoc('weeks/'+W, d => {
       if (S.weekId !== W) return;
@@ -473,9 +477,9 @@ async function loadMyAvail(){
   S.myAvail = undefined;
   try {
     const d = await api.get(`availability/${w}_${id}`);
-    if (S.availWeek !== w) return;
+    if (S.availWeek !== w || S.me?.id !== id) return;
     S.myAvail = d || { marks:{}, note:'' };
-    if (!S.myAvail.marks) S.myAvail.marks = {};
+    if (!S.myAvail.marks || typeof S.myAvail.marks !== 'object') S.myAvail.marks = {};
   } catch(e){ S.myAvail = { marks:{}, note:'' }; toast(errMsg(e), 'bad'); }
   render();
 }
@@ -702,7 +706,7 @@ function logView(){
 }
 
 // ---------- הוספת המשמרות ליומן הטלפון (קובץ ICS) ----------
-function slotDate(weekId, min){ const d = parseYmd(weekId); d.setMinutes(d.getMinutes() + min); return d; }
+function slotDate(weekId, min){ const d = parseYmd(weekId); d.setDate(d.getDate() + Math.floor(min / 1440)); d.setHours(Math.floor((min % 1440) / 60), min % 60, 0, 0); return d; }
 const icsDT = d => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
 const icsEsc = t => String(t || '').replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
 function buildIcs(pub, weekId, me){
@@ -816,7 +820,7 @@ async function loadPay(){
   for (let w = new Date(start); w <= last; w.setDate(w.getDate() + 7)){
     const wid = ymd(w);
     let pub = null; try { pub = await api.get('published/' + wid); } catch(e){}
-    if (payMonth() !== month) return;
+    if (payMonth() !== month || S.me?.id !== me) return;
     const inMonth = [0,1,2,3,4,5,6].some(d => addDays(wid, d).startsWith(month));
     if (!pub){ if (inMonth) missing++; continue; }
     if (inMonth) weeks++;
@@ -830,6 +834,7 @@ async function loadPay(){
     }
   }
   shifts.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+  if (S.me?.id !== me) return;
   S.pay = { month, loading:false, shifts, weeks, missing };
   if (S.tab === 'mypay') render();
 }
@@ -852,7 +857,7 @@ function payView(){
   const inp = (key, label, hint = '') => `<label class="f"><span>${label}${hint ? ` <span class="muted">${hint}</span>` : ''}</span><input type="number" inputmode="decimal" step="any" min="0" id="pay-${key}" data-pay="${key}" value="${f[key] ?? ''}" placeholder="0"></label>`;
   const calc = payCalc(st, month);
   h += `<div class="card"><h2>מחשבון ברוטו</h2><div class="small muted" style="margin-bottom:10px">ממלאים את השעות לפי דו"ח הפיצול, כמו בקובץ האקסל. הנתונים נשמרים רק במכשיר הזה, ואף אחד אחר לא רואה אותם.</div>
-    <label class="f"><span>שכר שעתי (₪)</span><input type="number" inputmode="decimal" step="any" min="0" id="pay-rate" data-pay="rate" value="${st.rate ?? ''}" placeholder="${PAY_RATE}"></label><div class="small muted" style="margin:-6px 0 10px">אם השדה ריק, החישוב לפי ${PAY_RATE} ₪ לשעה.</div><label style="display:none"></label>
+    <label class="f"><span>שכר שעתי (₪)</span><input type="number" inputmode="decimal" step="any" min="0" id="pay-rate" data-pay="rate" value="${st.rate ?? ''}" placeholder="${PAY_RATE}"></label><div class="small muted" style="margin:-6px 0 10px">אם השדה ריק, החישוב לפי ${PAY_RATE} ₪ לשעה.</div>
     <div class="grid2">${PAY_HOURS.map(([key, label, mult]) => inp(key, label, `×${mult}`)).join('')}
       ${inp('meal', 'כלכלה', `×${k.meal} ₪`)}${inp('meal3', 'כלכלה 3', `×${k.meal3} ₪`)}${inp('travel', 'נסיעות', '₪')}${inp('taxi', 'מוניות', '₪')}
       ${PAY_DAYS.map(([key, label]) => inp(key, label, `×${k.dayHours} ש׳`)).join('')}</div>
@@ -920,7 +925,7 @@ async function approveSwap(id){
     const newA = applySwap(pub.assignments || {}, sw);
     const slots = getSlots(pub.satMode), rest = S.settings.restHours * 60, warn = [];
     for (const eid of [sw.fromEmp, sw.toEmp]){
-      const ivs = empIntervals(eid, slots, newA, false);
+      const ivs = empIntervals(eid, slots, newA, false, pub.agaf || []);
       for (let i = 1; i < ivs.length; i++){
         const gap = ivs[i].s - ivs[i-1].e;
         if (afterNight(ivs[i-1], ivs[i])) warn.push(`${empById(eid)?.name}: ${ivs[i].label} אחרי ${ivs[i-1].label} (אסור לפי הכללים)`);
@@ -942,27 +947,38 @@ async function approveSwap(id){
   } catch(e){ toast(errMsg(e), 'bad'); }
 }
 
-let availTimer = null;
+let availTimer = null, availPending = null;
 function saveMyAvail(){
   clearTimeout(availTimer);
   S.ui.availSaved = 'שומר...';
   const path = `availability/${S.availWeek}_${S.me.id}`;
   const data = { weekId:S.availWeek, empId:S.me.id, marks:clone(S.myAvail.marks || {}), note:S.myAvail.note || '', updatedAt:Date.now() };
-  availTimer = setTimeout(async () => {
+  availPending = async () => {
+    availPending = null;
     try { await api.set(path, data); S.ui.availSaved = 'נשמר'; }
     catch(e){ S.ui.availSaved = ''; toast('שגיאה בשמירה: ' + errMsg(e), 'bad'); }
     render();
-  }, 500);
+  };
+  availTimer = setTimeout(() => availPending && availPending(), 500);
 }
+function flushAvail(){ clearTimeout(availTimer); if (availPending) availPending(); }
 
 // ---------------- תצוגה ----------------
 function render(){
+  try { renderInner(); }
+  catch(e){
+    console.error(e);
+    $('#app').innerHTML = `<div class="center"><div class="auth card"><div class="msg bad">אירעה שגיאה בהצגת המסך.</div><p class="small muted" dir="ltr">${esc(e?.message || e)}</p>
+      <div class="row"><button class="btn primary" data-act="goHome">חזרה למסך הראשי</button><button class="btn" data-act="reloadPage">רענן את הדף</button><button class="btn" data-act="logout">יציאה</button></div></div></div>`;
+  }
+}
+function renderInner(){
   const a = document.activeElement;
   const f = a && a.id ? { id:a.id, v:a.value, s:a.selectionStart, e:a.selectionEnd } : null;
   let h = DEMO ? `<div class="demo-bar">מצב הדגמה: הנתונים נשמרים רק בדפדפן הזה · <button data-act="demoReset">איפוס הדגמה</button></div>` : '';
   if (!S.user) h += DEMO ? demoLoginView() : loginView();
   else if (!DEMO && !S.user.emailVerified) h += verifyView();
-  else if (!S.empLoaded) h += `<div class="center"><div class="muted">טוען...</div></div>`;
+  else if (!S.empLoaded || !S.rolesLoaded) h += `<div class="center"><div class="muted">טוען...</div></div>`;
   else if (!S.isAdmin && (S.accessDenied || !S.me)) h += notLinkedView();
   else h += headerView() + tabsView() + `<main class="wrap">${mainView()}</main>`;
   $('#app').innerHTML = h;
@@ -1131,7 +1147,7 @@ function adminScheduleView(){
 }
 function agafChip(g, editable){
   const e = empById(g.empId);
-  return `<span class="chip" style="${chipStyle(g.empId)}">🏢 ${esc(e?.name || '?')} <span dir="ltr" class="small">${g.start}–${g.end}</span>${g.note ? `<span class="cnote">· ${esc(g.note)}</span>` : ''}${editable ? `<button data-act="agafDel" data-id="${esc(g.id)}" aria-label="הסר">×</button>` : ''}</span>`;
+  return `<span class="chip" style="${chipStyle(g.empId)}">🏢 ${esc(e?.name || '?')} <span dir="ltr" class="small">${esc(g.start)}–${esc(g.end)}</span>${g.note ? `<span class="cnote">· ${esc(g.note)}</span>` : ''}${editable ? `<button data-act="agafDel" data-id="${esc(g.id)}" aria-label="הסר">×</button>` : ''}</span>`;
 }
 function agafEdit(d, locked){
   const list = (S.draft.agaf || []).filter(g => g.day === d);
@@ -1373,7 +1389,7 @@ function calGrid(cellFn){
   for (let d = 1; d <= n; d++) h += cellFn(`${y}-${pad(m)}-${pad(d)}`, d);
   return h + '</div>';
 }
-const vacPill = v => `<span class="pill ${v.status}">${{ pending:'ממתין לאישור מנהל', approved:'אושר ✓', rejected:'נדחה' }[v.status] || v.status}</span>`;
+const vacPill = v => `<span class="pill ${esc(v.status)}">${{ pending:'ממתין לאישור מנהל', approved:'אושר ✓', rejected:'נדחה' }[v.status] || esc(v.status)}</span>`;
 function empVacView(){
   const me = S.me.id, mine = S.vacations.filter(v => v.empId === me), today = todayYmd(), f = S.ui.vacFrom, t = S.ui.vacTo || f;
   let h = `<div class="card"><h2>🏖 בקשת חופשה</h2><div class="small muted" style="margin-bottom:10px">לחץ על יום ההתחלה ואז על יום הסיום (ליום אחד: לחץ עליו פעם אחת). הבקשה עוברת לאישור מנהל, ואחרי האישור לא ישבצו אותך בימים האלה.</div>`;
@@ -1452,12 +1468,14 @@ function restCard(all){
 // ---------------- פעולות ----------------
 function authMsg(text, bad=false){ S.ui.authMsg = { text, bad }; render(); }
 const A = {
-  tab: d => { S.tab = d.tab; S.ui.swapForm = null; render(); window.scrollTo(0, 0); },
+  tab: d => { flushAvail(); S.tab = d.tab; S.ui.swapForm = null; render(); window.scrollTo(0, 0); },
   week: d => { S.weekId = addDays(S.weekId, 7*Number(d.d)); S.ui.swapForm = null; loadWeek(); render(); },
-  availWeek: d => { S.availWeek = addDays(S.availWeek, 7*Number(d.d)); S.ui.availSaved = ''; clearTimeout(availTimer); loadMyAvail(); render(); },
+  availWeek: d => { S.availWeek = addDays(S.availWeek, 7*Number(d.d)); flushAvail(); S.ui.availSaved = ''; loadMyAvail(); render(); },
   toggleView: () => { S.view = S.view === 'admin' ? 'emp' : 'admin'; S.tab = S.view === 'admin' ? 'schedule' : 'myschedule'; S.weekId = S.view === 'admin' ? nextWeekId() : currentWeekId(); loadWeek(); render(); },
   gotoWeek: d => { S.weekId = d.w; S.tab = 'schedule'; loadWeek(); render(); window.scrollTo(0, 0); },
   logout: () => authApi.signOut(),
+  reloadPage: () => location.reload(),
+  goHome: () => { S.ui = { email:S.ui.email || '' }; S.tab = S.view === 'admin' ? 'schedule' : 'myschedule'; render(); },
   retry: () => onUser(S.user),
   // מנהל
   unassign: d => { if (isLocked()) return; const a = S.draft.assignments; a[d.slot] = (a[d.slot] || []).filter(x => x !== d.emp); if (!a[d.slot].length) delete a[d.slot]; if (S.draft.notes?.[d.slot]) delete S.draft.notes[d.slot][d.emp]; saveDraft(); },
@@ -1481,16 +1499,17 @@ const A = {
     if (!S.isAdmin) return;
     const slots = curSlots(), iss = computeIssues(slots, S.draft.assignments);
     if (iss.errors.length && !confirm(`יש ${iss.errors.length} חוסרים באיוש. לפרסם בכל זאת?`)) return;
+    const W = S.weekId, draft = S.draft;
     try {
-      S.draft.updatedAt = Date.now();
-      const wasReview = S.draft.review?.status === 'pending' ? (S.draft.review.submittedBy || 'המשבץ') : '';
-      if (wasReview) S.draft.review = { ...S.draft.review, status:'approved', note:'', decidedBy:S.me?.name || S.email, decidedAt:Date.now() };
+      draft.updatedAt = Date.now();
+      const wasReview = draft.review?.status === 'pending' ? (draft.review.submittedBy || 'המשבץ') : '';
+      if (wasReview) draft.review = { ...draft.review, status:'approved', note:'', decidedBy:S.me?.name || S.email, decidedAt:Date.now() };
       const prevPub = S.published;
-      const payload = pubPayload(S.draft);
-      await api.set('weeks/'+S.weekId, S.draft);
-      await api.set('published/'+S.weekId, { ...payload, publishedAt:Date.now(), publishedBy:S.email });
+      const payload = pubPayload(draft);
+      await api.set('weeks/'+W, draft);
+      await api.set('published/'+W, { ...payload, publishedAt:Date.now(), publishedBy:S.email });
       const n = Object.values(payload.assignments).reduce((a, x) => a + x.length, 0);
-      logEvent((wasReview ? `אישר את הסידור ששלח ${wasReview}. ` : '') + (prevPub ? `עדכן את הסידור שפורסם. ${asgDiff(prevPub.assignments, payload.assignments) || 'בלי שינוי בשיבוצים (הערות או משמרות אגף)'}` : `פרסם את הסידור (${n} שיבוצים)`), S.weekId);
+      logEvent((wasReview ? `אישר את הסידור ששלח ${wasReview}. ` : '') + (prevPub ? `עדכן את הסידור שפורסם. ${asgDiff(prevPub.assignments, payload.assignments) || 'בלי שינוי בשיבוצים (הערות או משמרות אגף)'}` : `פרסם את הסידור (${n} שיבוצים)`), W);
       toast('הסידור פורסם לעובדים ✓', 'ok');
     } catch(e){ toast(errMsg(e), 'bad'); }
   },
@@ -1715,14 +1734,24 @@ const C = {
   swapToSlot: t => { S.ui.swapToSlot = t.value; }
 };
 
+const busy = new Set();
 document.addEventListener('click', e => {
-  const b = e.target.closest('[data-act]');
+  const b = e.target.closest?.('[data-act]');
   if (!b || b.disabled) return;
-  const fn = A[b.dataset.act];
-  if (fn){ e.preventDefault(); fn({ ...b.dataset }); }
+  const act = b.dataset.act, fn = A[act];
+  if (!fn || busy.has(act)) return;
+  e.preventDefault();
+  try {
+    const r = fn({ ...b.dataset });
+    if (r && typeof r.then === 'function'){ busy.add(act); r.catch(err => { console.error(err); toast(errMsg(err), 'bad'); }).finally(() => busy.delete(act)); }
+  } catch(err){ console.error(err); toast('שגיאה: ' + errMsg(err), 'bad'); }
 });
-document.addEventListener('change', e => { const t = e.target; if (t.dataset.change && C[t.dataset.change]) C[t.dataset.change](t); });
-document.addEventListener('input', e => { const t = e.target; if (t.dataset.bind) S.ui[t.dataset.bind] = t.value; if (t.dataset.pay || t.dataset.payc) payInput(t); });
+document.addEventListener('change', e => {
+  const t = e.target; if (!t?.dataset) return;
+  if (t.dataset.bind) S.ui[t.dataset.bind] = t.value;                 // חלק מהדפדפנים לא שולחים input לרשימות בחירה
+  try { if (t.dataset.change && C[t.dataset.change]) C[t.dataset.change](t); } catch(err){ console.error(err); toast('שגיאה: ' + errMsg(err), 'bad'); }
+});
+document.addEventListener('input', e => { const t = e.target; if (!t?.dataset) return; if (t.dataset.bind) S.ui[t.dataset.bind] = t.value; if (t.dataset.pay || t.dataset.payc) payInput(t); });
 document.addEventListener('submit', e => { const f = e.target; if (f.dataset.form === 'login'){ e.preventDefault(); A.login(); } });
 
 // ---------------- הפעלה ----------------
