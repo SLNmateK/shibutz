@@ -67,6 +67,7 @@ label.f{display:block;margin-bottom:10px} label.f>span{display:block;font-size:1
 .chip{display:inline-flex;align-items:center;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-weight:600;font-size:14px}
 .chip.me{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--ink)}
 .chip.warn{outline:2px dashed var(--warn);outline-offset:1px}
+.btn.wa{display:block;text-align:center;text-decoration:none;background:#25d366;border-color:#25d366;color:#fff}
 .pill.offered{background:var(--brand-soft);color:var(--brand)} .pill.declined{background:var(--bad-soft);color:var(--bad)}
 .daychip.vac{background:var(--ok);border-color:var(--ok);color:#fff;opacity:1 !important}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
@@ -671,6 +672,12 @@ function cmpKey(d){
   const sortObj = o => Object.fromEntries(Object.keys(o).sort().map(k => [k, Array.isArray(o[k]) ? [...o[k]].sort() : (typeof o[k] === 'object' ? sortObj(o[k]) : o[k])]));
   return JSON.stringify([p.satMode, sortObj(p.assignments), sortObj(p.notes), p.agaf]);
 }
+// קישור שפותח את וואטסאפ עם הודעה מוכנה; המשבץ או המנהל בוחר את קבוצת הצוות ושולח
+function waLink(){
+  const url = location.href.split('#')[0].split('?')[0];
+  const text = `📅 סידור העבודה לשבוע \u2066${dm(S.weekId)}–${dm(addDays(S.weekId, 6))}\u2069 פורסם.\nלצפייה: ${url}`;
+  return 'https://wa.me/?text=' + encodeURIComponent(text);
+}
 function publishStatus(){
   if (S.draft?.review?.status === 'pending') return { cls:'draft', text:'⏳ ממתין לאישור מנהל' };
   if (!S.published) return { cls:'draft', text:'טיוטה — טרם פורסם' };
@@ -884,6 +891,7 @@ function adminScheduleView(){
       ${S.published?.publishedAt ? `<span class="small muted">${fmtDT(S.published.updatedAt || S.published.publishedAt)}</span>` : ''}
       <span class="spacer"></span>${mainBtn}
     </div>
+    ${ps.cls === 'pub' ? `<a class="btn wa" style="margin-top:12px" target="_blank" rel="noopener" href="${esc(waLink())}">📲 שלח לקבוצת הוואטסאפ שהסידור פורסם</a>` : ''}
     <div class="row" style="margin-top:12px">
       <button class="btn sm" data-act="auto" data-full="0" ${dis}>⚡ השלם עד המינימום</button>
       <button class="btn sm" data-act="auto" data-full="1" ${dis}>⚡ שבץ מלא</button>
