@@ -457,7 +457,7 @@ function intervalsFromWeek(doc, offset){
   if (!doc) return res;
   for (const sl of getSlots(doc.satMode)){
     for (const id of (doc.assignments?.[sl.key] || [])){
-      (res[id] ||= []).push({ s:sl.s+offset, e:sl.e+offset, label:`${slotShort(sl)} (שבוע קודם)` });
+      (res[id] ||= []).push({ s:sl.s+offset, e:sl.e+offset, label:`${slotShort(sl)} (שבוע קודם)`, night:NIGHT_CODES.has(sl.code) });
     }
   }
   return res;
@@ -528,18 +528,25 @@ function availOf(empId, sl){
 }
 const overlaps = (a,b) => a.s < b.e && b.s < a.e;
 // משמרת אגף = משמרת שהעובד עושה במקום אחר. נחשבת לעבודה: חוסמת חפיפה, נכנסת לחישוב מנוחה ולמספר המשמרות
-function agafIv(g){ const s0 = g.day*1440 + toMin(g.start); let e0 = g.day*1440 + toMin(g.end); if (e0 <= s0) e0 += 1440; return { s:s0, e:e0, label:`משמרת אגף ${DAYS[g.day]}`, key:'agaf:' + g.id }; }
+function agafIv(g){ const s0 = g.day*1440 + toMin(g.start); let e0 = g.day*1440 + toMin(g.end); if (e0 <= s0) e0 += 1440; return { s:s0, e:e0, label:`משמרת אגף ${DAYS[g.day]}`, key:'agaf:' + g.id, night:e0 > (g.day + 1) * 1440 }; }
 const agafOf = (id, list = S.draft?.agaf) => (list || []).filter(g => g.empId === id);
 function empIntervals(id, slots, asg, withPrev=true, agafList){
   const r = withPrev ? [...(S.prevShifts[id] || [])] : [];
-  for (const sl of slots) if ((asg[sl.key] || []).includes(id)) r.push({ s:sl.s, e:sl.e, label:slotShort(sl), key:sl.key });
+  for (const sl of slots) if ((asg[sl.key] || []).includes(id)) r.push({ s:sl.s, e:sl.e, label:slotShort(sl), key:sl.key, night:NIGHT_CODES.has(sl.code) });
   for (const g of agafOf(id, agafList)) r.push(agafIv(g));
   return r.sort((a,b) => a.s - b.s);
 }
+// כלל חובה: אחרי משמרת לילה אי אפשר להתחיל משמרת פחות מ-12 שעות מסיומה.
+// בפועל: אין בוקר אחרי לילה (כולל ראשון בוקר אחרי מוצ"ש של השבוע הקודם), ואין שבת צהריים אחרי שישי לילה
+const NIGHT_REST = 12 * 60;
+const afterNight = (a, b) => !!a.night && b.s >= a.e && b.s - a.e < NIGHT_REST;      // b מתחילה מוקדם מדי אחרי לילה a
+const nightClash = (x, y) => afterNight(x, y) || afterNight(y, x);
+const slotIv = sl => ({ s:sl.s, e:sl.e, night:NIGHT_CODES.has(sl.code) });
 function conflictsFor(id, sl, slots, asg){
   const rest = S.settings.restHours * 60;
   const ivs = empIntervals(id, slots, asg).filter(iv => iv.key !== sl.key);
   return {
+    night: ivs.some(iv => nightClash(iv, slotIv(sl))),
     overlap: ivs.some(iv => overlaps(iv, sl)),
     rest: ivs.some(iv => !overlaps(iv, sl) && !(sl.s >= iv.e + rest || sl.e + rest <= iv.s))
   };
@@ -574,7 +581,8 @@ function computeIssues(slots, asg){
       const a = ivs[i-1], b = ivs[i];
       if (!a.key && !b.key) continue;
       const gap = b.s - a.e;
-      if (gap < rest) warns.push(`${name}: ${gap < 0 ? 'חפיפה' : 'רק ' + fmtH(gap) + ' מנוחה'} בין ${a.label} לבין ${b.label}`);
+      if (afterNight(a, b)) warns.push(`${name}: אסור לשבץ ${b.label} אחרי ${a.label}`);
+      else if (gap < rest) warns.push(`${name}: ${gap < 0 ? 'חפיפה' : 'רק ' + fmtH(gap) + ' מנוחה'} בין ${a.label} לבין ${b.label}`);
     }
     for (const sl of slots) if ((asg[sl.key] || []).includes(id)){
       const av = availOf(id, sl);
@@ -611,10 +619,10 @@ function autoRun(full, force){
   const cap = sl => inPattern(sl) ? sl.max : 0;
   const emps = activeEmps(), rest = S.settings.restHours * 60;
   const mine = id => slots.filter(sl => asg[sl.key].includes(id));
-  const ivs = id => [...(S.prevShifts[id] || []), ...mine(id), ...agafOf(id).map(agafIv)];
+  const ivs = id => [...(S.prevShifts[id] || []), ...mine(id).map(slotIv), ...agafOf(id).map(agafIv)];
   const hours = id => mine(id).reduce((h, sl) => h + sl.hours, 0);
   const can = (e, sl) => !asg[sl.key].includes(e.id) && !['no','off'].includes(availOf(e.id, sl)) && mine(e.id).length + agafOf(e.id).length < weekMax(e.id)
-    && ivs(e.id).every(iv => sl.s >= iv.e + rest || sl.e + rest <= iv.s);
+    && ivs(e.id).every(iv => (sl.s >= iv.e + rest || sl.e + rest <= iv.s) && !nightClash(iv, slotIv(sl)));
   const rnd = new Map(emps.map(e => [e.id, Math.random()]));
   const score = (e, sl) => hours(e.id) - (availOf(e.id, sl) === 'pref' ? 8 : 0) + rnd.get(e.id);
   const pick = (sl) => {
@@ -704,7 +712,8 @@ async function approveSwap(id){
       const ivs = empIntervals(eid, slots, newA, false);
       for (let i = 1; i < ivs.length; i++){
         const gap = ivs[i].s - ivs[i-1].e;
-        if (gap < rest) warn.push(`${empById(eid)?.name}: ${gap < 0 ? 'חפיפה' : 'רק ' + fmtH(gap) + ' מנוחה'} בין ${ivs[i-1].label} לבין ${ivs[i].label}`);
+        if (afterNight(ivs[i-1], ivs[i])) warn.push(`${empById(eid)?.name}: ${ivs[i].label} אחרי ${ivs[i-1].label} (אסור לפי הכללים)`);
+        else if (gap < rest) warn.push(`${empById(eid)?.name}: ${gap < 0 ? 'חפיפה' : 'רק ' + fmtH(gap) + ' מנוחה'} בין ${ivs[i-1].label} לבין ${ivs[i].label}`);
       }
     }
     for (const [eid, key] of [[sw.toEmp, sw.fromSlot], [sw.fromEmp, sw.toSlot]]){
@@ -881,7 +890,7 @@ function adminScheduleView(){
       <span class="spacer"></span><button class="btn sm danger" data-act="clear" ${dis}>נקה הכול</button>
     </div>
     <details class="legend-box" style="margin-top:10px"><summary class="small muted">מה אומרים הסימנים?</summary>
-      <div class="legend" style="margin-top:6px"><span>★ מעדיף</span><span>✗ לא יכול</span><span>🏖 בחופש</span><span>⏱ מנוחה קצרה</span><span>⛔ כבר משובץ באותה שעה</span><span>⭐ מפקד</span><span>(מס׳) = כמה משמרות כבר יש לו השבוע</span></div></details>
+      <div class="legend" style="margin-top:6px"><span>★ מעדיף</span><span>✗ לא יכול</span><span>🏖 בחופש</span><span>⏱ מנוחה קצרה</span><span>🌙 חסום: צמוד מדי ללילה</span><span>⛔ כבר משובץ באותה שעה</span><span>⭐ מפקד</span><span>(מס׳) = כמה משמרות כבר יש לו השבוע</span></div></details>
   </div>`;
   const empty = !Object.values(asg).some(a => a?.length);
   if (empty){
@@ -933,16 +942,16 @@ function slotEdit(sl, slots, asg, locked=false){
     if (av0 === 'no') fl.push('סימן שלא יכול');
     if (av0 === 'off') fl.push('בחופש');
     const c = conflictsFor(id, sl, slots, asg);
-    if (c.rest) fl.push('מנוחה קצרה'); if (c.overlap) fl.push('חפיפה');
+    if (c.night) fl.push('אסור אחרי לילה'); else if (c.rest) fl.push('מנוחה קצרה'); if (c.overlap) fl.push('חפיפה');
     return `<span class="chip ${fl.length ? 'warn' : ''}" style="${chipStyle(id)}" title="${esc(fl.join(' · '))}">${e?.isCommander ? '⭐ ' : ''}${esc(e?.name || 'עובד שנמחק')}${fl.length ? ' ⚠' : ''}${S.draft.notes?.[sl.key]?.[id] ? `<span class="cnote">· ${esc(S.draft.notes[sl.key][id])}</span>` : ''}${locked ? '' : `<button data-act="noteAsg" data-slot="${sl.key}" data-emp="${esc(id)}" aria-label="הערה" title="הוסף הערה (למשל: עד 15:00)">✎</button><button data-act="unassign" data-slot="${sl.key}" data-emp="${esc(id)}" aria-label="הסר">×</button>`}</span>`;
   }).join('');
   let sel = '';
   if (n < sl.max && !locked){
     const opts = activeEmps().filter(e => !ids.includes(e.id)).map(e => {
       const a = availOf(e.id, sl), c = conflictsFor(e.id, sl, slots, asg), cnt = countOf(e.id, slots, asg);
-      const rank = c.overlap ? 5 : a === 'off' ? 4 : a === 'no' ? 3 : c.rest || cnt >= weekMax(e.id) ? 2 : a === 'pref' ? 0 : 1;
-      const mark = c.overlap ? '⛔ ' : a === 'off' ? '🏖 ' : a === 'no' ? '✗ ' : c.rest ? '⏱ ' : a === 'pref' ? '★ ' : '';
-      return { rank, cnt, html:`<option value="${esc(e.id)}" ${c.overlap ? 'disabled' : ''}>${mark}${esc(e.name)} (${cnt})${cnt >= weekMax(e.id) ? ' · הגיע למקסימום' : ''}</option>` };
+      const rank = c.overlap ? 6 : c.night ? 5 : a === 'off' ? 4 : a === 'no' ? 3 : c.rest || cnt >= weekMax(e.id) ? 2 : a === 'pref' ? 0 : 1;
+      const mark = c.overlap ? '⛔ ' : c.night ? '🌙 ' : a === 'off' ? '🏖 ' : a === 'no' ? '✗ ' : c.rest ? '⏱ ' : a === 'pref' ? '★ ' : '';
+      return { rank, cnt, html:`<option value="${esc(e.id)}" ${c.overlap || c.night ? 'disabled' : ''}>${mark}${esc(e.name)} (${cnt})${cnt >= weekMax(e.id) ? ' · הגיע למקסימום' : ''}</option>` };
     }).sort((x, y) => x.rank - y.rank || x.cnt - y.cnt).map(o => o.html).join('');
     sel = `<select data-change="assign" data-slot="${sl.key}" aria-label="הוסף עובד"><option value="">+ הוסף</option>${opts}</select>`;
   }
@@ -1201,7 +1210,7 @@ function empAvailView(){
       <div class="small">חסמת: ${bc.w} מתוך ${st.blockWeekend}</div></div>
     ${!bc.weekOk || !bc.weekendOk ? '<div class="small" style="color:var(--bad);margin-top:6px">חסמת יותר מהמותר. בטל חלק מהחסימות.</div>' : ''}
     <div class="small muted" style="margin-top:6px">"★ מעדיף" אפשר לסמן בלי הגבלה.</div></div>`;
-  h += `<div class="card"><div class="small">לחץ על משמרת כדי לשנות את המצב שלה: <b>זמין</b> ← <b style="color:var(--ok)">★ מעדיף</b> ← <b style="color:var(--bad)">✗ לא יכול</b>. השינויים נשמרים אוטומטית.</div>
+  h += `<div class="card"><div class="small">לחץ על משמרת כדי לשנות את המצב שלה:<br><b>זמין</b> (להשאיר קוביה ריקה) ← <b style="color:var(--ok)">★ מעדיף</b> (מעדיף לעבוד) ← <b style="color:var(--bad)">✗ לא יכול</b> (לא יכול לעבוד).<br>השינויים נשמרים אוטומטית.</div>
     ${S.ui.availSaved ? `<div class="small" style="color:var(--ok);margin-top:6px">✓ ${S.ui.availSaved}</div>` : ''}</div><div class="days">`;
   for (let d = 0; d < 7; d++){
     h += `<div class="card day"><div class="day-h"><span>${DAYS[d]}${vacDays(S.me.id, S.availWeek).includes(d) ? ' <span class="pill approved">🏖 חופשה מאושרת</span>' : ''}</span><span class="muted small">${dm(addDays(S.availWeek, d))}</span></div><div style="padding:10px 12px 4px">
@@ -1444,7 +1453,8 @@ const A = {
   demoReset: () => { if (confirm('לאפס את נתוני ההדגמה?')) demoReset(); }
 };
 const C = {
-  assign: t => { const v = t.value; if (!v || isLocked()) return; (S.draft.assignments[t.dataset.slot] ||= []).push(v); saveDraft(); },
+  assign: t => { const v = t.value; if (!v || isLocked()) return;
+    const sl0 = slotByKey(t.dataset.slot); if (sl0 && conflictsFor(v, sl0, curSlots(), S.draft.assignments).night) { toast('אי אפשר: צמוד מדי למשמרת לילה', 'bad'); render(); return; } (S.draft.assignments[t.dataset.slot] ||= []).push(v); saveDraft(); },
   setting: t => {
     const k = t.dataset.key; const v = t.type === 'checkbox' ? t.checked : Number(t.value);
     if (t.type !== 'checkbox' && (!isFinite(v) || v < 0 || t.value === '')) { render(); return; }
